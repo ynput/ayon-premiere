@@ -993,7 +993,13 @@ function createMetadataSeq(sequenceName){
     }else{
         var presetPath = app.path + "/Contents/Settings/SequencePresets/HD 1080p/HD 1080p 29.97 fps.sqpreset";
     }
+    // newSequence opens the new sequence, give the Timeline back
+    var activeSequence = project.activeSequence;
     var newSequence = project.newSequence(sequenceName, presetPath);
+    newSequence.close();
+    if (activeSequence) {
+        project.openSequence(activeSequence.sequenceID);
+    }
     return newSequence
 }
 
