@@ -1,4 +1,4 @@
-"""OTIO export of `ayon_premiere.editorial`.
+"""OTIO export, clip lookup and shot names of `ayon_premiere.editorial`.
 
 The sequence data is `getSequenceData` output of a Premiere 2025 test edit
 at 25 fps: movies with embedded timecode and a PNG sequence 1001-1100.
@@ -143,6 +143,79 @@ def test_timeline_metadata(sequence):
         sequence["sequenceID"])
 
 
+def test_find_clip_nearest_start(sequence):
+    timeline = editorial.build_timeline(sequence)
+    key = editorial.get_clip_key(
+        sequence, 0, sequence["videoTracks"][0]["clips"][1])
+
+    clip = editorial.find_clip(timeline, dict(key, clipStart=55))
+
+    assert clip.range_in_parent().start_time.to_frames() == 60
+
+
+def test_find_clip_moved_to_other_track(sequence):
+    timeline = editorial.build_timeline(sequence)
+    key = editorial.get_clip_key(
+        sequence, 0, sequence["videoTracks"][1]["clips"][0])
+
+    clip = editorial.find_clip(timeline, key)
+
+    assert clip.name == "plateD.1001.png"
+    assert editorial.find_clip(timeline, dict(key, clipName="gone")) is None
+
+
+OPTIONS = {
+    "hierarchy": "{folder}/{sequence}",
+    "clipRename": True,
+    "clipName": "{track}{sequence}{shot}",
+    "countFrom": 10,
+    "countSteps": 10,
+    "folder": "shots",
+    "episode": "ep01",
+    "sequence": "sq01",
+    "track": "{_track_}",
+    "shot": "sh###",
+}
+
+
+def test_solve_shot_counter_and_rename():
+    shot = editorial.solve_shot(
+        OPTIONS, "edit v1", "clipA.mov", 1, "Video 1", 1, rename_index=2)
+
+    assert shot["folderPath"] == "/shots/sq01/Video_1sq01sh030"
+    assert shot["newClipName"] == "Video_1sq01sh030"
+    assert shot["parents"] == [
+        {"entity_type": "folder", "folder_type": "folder",
+         "entity_name": "shots"},
+        {"entity_type": "folder", "folder_type": "sequence",
+         "entity_name": "sq01"},
+    ]
+
+
+def test_solve_shot_keeps_clip_name():
+    shot = editorial.solve_shot(
+        dict(OPTIONS, clipRename=False), "edit", "my clip.mov", 1,
+        "Video 1", 1, rename_index=0)
+
+    assert shot["folderPath"] == "/shots/sq01/my_clip_mov"
+    assert shot["newClipName"] is None
+
+
+def test_solve_shot_unknown_token():
+    with pytest.raises(ValueError, match="Unknown token"):
+        editorial.solve_shot(
+            dict(OPTIONS, clipName="{nope}"), "edit", "clip", 1,
+            "Video 1", 1, rename_index=0)
+
+
+def test_solve_shot_sanitizes_clip_name():
+    shot = editorial.solve_shot(
+        dict(OPTIONS, clipRename=False), "edit", "Director's cut \\ v2",
+        1, "Video 1", 1, rename_index=0)
+
+    assert shot["folderPath"] == "/shots/sq01/Directors_cut_v2"
+
+
 def test_mixed_rate_media_keeps_record_frames(sequence):
     # 24 fps movie in the 25 fps sequence
     clip = sequence["videoTracks"][0]["clips"][0]
@@ -176,3 +249,50 @@ def test_numbered_still_is_not_a_sequence(tmp_path):
 
     assert editorial._get_file_sequence(
         f"{tmp_path}/render.0005.png", 125, {}) is None
+
+
+def test_find_clip_tells_shot_clips_apart(sequence):
+    # A follower plate renamed to its hero's shot name
+    hero = sequence["videoTracks"][0]["clips"][0]
+    follower = sequence["videoTracks"][1]["clips"][0]
+    follower["name"] = hero["name"]
+    hero_key = editorial.get_clip_key(sequence, 0, hero)
+    follower_key = editorial.get_clip_key(sequence, 1, follower)
+    # A video track added below both
+    sequence["videoTracks"].insert(
+        0, {"name": "Video 0", "index": 0, "clips": []})
+    timeline = editorial.build_timeline(sequence)
+
+    assert editorial.find_clip(timeline, hero_key).range_in_parent() \
+        .start_time.to_frames() == 0
+    assert editorial.find_clip(timeline, follower_key).range_in_parent() \
+        .start_time.to_frames() == 60
+
+
+def test_solve_shot_sanitizes_templates():
+    shot = editorial.solve_shot(
+        dict(OPTIONS, sequence="sq 01", clipName="{sequence}-{shot}"),
+        "edit", "clip", 1, "Video 1", 1, rename_index=0)
+
+    assert shot["folderPath"] == "/shots/sq_01/sq_01_sh010"
+    assert shot["newClipName"] == "sq_01_sh010"
+    assert shot["parents"][1]["entity_name"] == "sq_01"
+
+
+def test_available_handles_scale_with_speed(sequence):
+    # Media 90000-90149; 50 record frames from source frame 90070
+    clip = sequence["videoTracks"][0]["clips"][0]
+    clip["inPoint"] = ticks(140)  # retimed frames: 70 media frames at 0.5
+    clip["speed"] = 0.5
+    otio_clip = editorial.build_timeline(sequence) \
+        .video_tracks()[0].find_clips()[0]
+
+    # 70 media frames before, 150 - 70 - 25 = 55 after, at half speed
+    assert editorial.get_available_handles(otio_clip) == (140, 110)
+
+
+def test_available_handles(sequence):
+    otio_clip = editorial.build_timeline(sequence) \
+        .video_tracks()[0].find_clips()[0]
+
+    assert editorial.get_available_handles(otio_clip) == (10, 90)

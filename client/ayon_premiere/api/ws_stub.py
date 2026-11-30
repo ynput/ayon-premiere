@@ -74,6 +74,14 @@ class PremiereServerStub():
         """
         return self.call("getSequenceData", sequence_id or "")
 
+    def get_video_track_names(self):
+        """Names of the video tracks of the active sequence."""
+        return self.call("getVideoTrackNames") or []
+
+    def rename_track_items(self, sequence_id, names_by_node_id):
+        """Rename clips of a sequence, with their linked clips."""
+        return self.call("renameTrackItems", sequence_id, names_by_node_id)
+
     def open(self, path):
         """
             Open file located at 'path' (local).
@@ -178,6 +186,10 @@ class PremiereServerStub():
             cleaned_data.append(meta)
 
         return self.call("imprint", json.dumps(cleaned_data, indent=4))
+
+    def write_metadata(self, metadata):
+        """Replace all stored AYON metadata (containers and instances)."""
+        return self.call("imprint", json.dumps(metadata, indent=4))
 
     def get_active_document_full_name(self):
         """

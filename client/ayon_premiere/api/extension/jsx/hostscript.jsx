@@ -913,6 +913,53 @@ function _getSequenceJSON(sequence){
     });
 }
 
+function getVideoTrackNames(){
+    var names = [];
+    var sequence = app.project.activeSequence;
+    if (sequence) {
+        for (var t = 0; t < sequence.videoTracks.numTracks; t++) {
+            names.push(sequence.videoTracks[t].name);
+        }
+    }
+    return _prepareSingleValue(names);
+}
+
+function renameTrackItems(sequenceID, namesByNodeId){
+    /**
+     * Rename clips of a sequence, with the clips linked to them.
+     *
+     * Args:
+     *     sequenceID (str): sequence of the clips
+     *     namesByNodeId (object): new name by clip nodeId
+     */
+    var sequence = _getSequenceById(sequenceID);
+    if (!sequence) {
+        return _prepareError("There is no sequence with id " + sequenceID);
+    }
+    var renamed = [];
+    var trackGroups = [sequence.videoTracks, sequence.audioTracks];
+    for (var g = 0; g < trackGroups.length; g++) {
+        for (var t = 0; t < trackGroups[g].numTracks; t++) {
+            var clips = trackGroups[g][t].clips;
+            for (var c = 0; c < clips.numItems; c++) {
+                var clip = clips[c];
+                if (!namesByNodeId.hasOwnProperty(clip.nodeId)) {
+                    continue;
+                }
+                var name = namesByNodeId[clip.nodeId];
+                // null when the clip has no linked clips
+                var linked = clip.getLinkedItems();
+                for (var l = 0; linked && l < linked.numItems; l++) {
+                    linked[l].name = name;
+                }
+                clip.name = name;
+                renamed.push(clip.nodeId);
+            }
+        }
+    }
+    return _prepareSingleValue(renamed);
+}
+
 function getMetadataSeq(){
     /**
      * Returns dummy sequence used to store AYON metadata
