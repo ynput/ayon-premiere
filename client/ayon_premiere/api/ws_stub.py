@@ -138,6 +138,7 @@ class PremiereServerStub():
             if ((item_meta.get("members") and
                     str(item_id) == str(item_meta.get("members")[0])) or
                     item_meta.get("instance_id") == item_id or
+                    # Detect publish context that is not an instance
                     item_meta.get("id") == item_id):
                 is_new = False
                 if data:
