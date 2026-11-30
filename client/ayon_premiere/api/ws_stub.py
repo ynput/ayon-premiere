@@ -127,7 +127,7 @@ class PremiereServerStub():
                            loop - value should be same)
         Returns: None
         """
-        if not items_meta:
+        if items_meta is None:
             items_meta = self.get_metadata()
 
         result_meta = []
@@ -137,9 +137,7 @@ class PremiereServerStub():
         for item_meta in items_meta:
             if ((item_meta.get("members") and
                     str(item_id) == str(item_meta.get("members")[0])) or
-                    item_meta.get("instance_id") == item_id or
-                    # Detect publish context that is not an instance
-                    item_meta.get("id") == item_id):
+                    item_meta.get("instance_id") == item_id):
                 is_new = False
                 if data:
                     item_meta.update(data)
