@@ -147,7 +147,7 @@ class PremiereServerStub():
             else:
                 result_meta.append(item_meta)
 
-        if is_new:
+        if is_new and data:
             result_meta.append(data)
 
         # Ensure only valid ids are stored.
