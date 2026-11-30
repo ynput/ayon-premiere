@@ -222,12 +222,17 @@ function main(websocket_url){
             });
     });
 
-    RPC.addRoute('Premiere.imprint', function (data) {
-        log.warn('Server called client route "imprint":', data);
-        var escaped = data.payload.replace(/\n/g, "\\n");
-        return runEvalScript("imprint('" + escaped +"')")
+    RPC.addRoute('Premiere.call', function (data) {
+        // Calls hostscript function 'data.function' with 'data.args'
+        log.warn('Server called client route "call":', data.function);
+        if (!/^[A-Za-z_$][\w$]*$/.test(data.function)) {
+            return JSON.stringify(
+                {"error": "Invalid function name " + data.function});
+        }
+        var args = (data.args || []).map(ToJSXLiteral);
+        return runEvalScript(data.function + "(" + args.join(", ") + ")")
             .then(function(result){
-                log.warn("imprint: " + result);
+                log.warn(data.function + ": " + result);
                 return result;
             });
     });
@@ -344,6 +349,13 @@ function EscapeStringForJSX(str){
     //  " with \"
     // See: https://stackoverflow.com/a/3967927/5285364
     return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g,'\\"');
+}
+
+function ToJSXLiteral(value){
+    // JSON is valid ExtendScript, except U+2028/U+2029 in strings
+    return JSON.stringify(value)
+        .replace(/\u2028/g, "\\u2028")
+        .replace(/\u2029/g, "\\u2029");
 }
 
 function runEvalScript(script) {
