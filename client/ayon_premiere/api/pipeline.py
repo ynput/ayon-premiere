@@ -109,13 +109,12 @@ class PremiereHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
         return {}
 
     def update_context_data(self, data, changes):
-        item = data
-        item["id"] = "publish_context"
-        items_meta = [
-            meta for meta in self.stub.get_metadata()
-            if meta.get("id") != "publish_context"
+        metadata = [
+            item for item in self.stub.get_metadata()
+            if item.get("id") != "publish_context"
         ]
-        self.stub.imprint(item["id"], item, items_meta=items_meta)
+        metadata.append(dict(data, id="publish_context"))
+        self.stub.write_metadata(metadata)
 
     # created instances section
     def list_instances(self):

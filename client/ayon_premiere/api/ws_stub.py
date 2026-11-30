@@ -113,22 +113,15 @@ class PremiereServerStub():
 
         self.log.debug("Couldn't find item metadata")
 
-    def imprint(self, item_id, data, all_items=None, items_meta=None):
+    def imprint(self, item_id, data):
         """
             Save item metadata to Label field of metadata of active document
         Args:
             item_id (int|str): id of FootageItem or instance_id for workfiles
             data(string): json representation for single layer
-            all_items (list of item): for performance, could be
-                injected for usage in loop, if not, single call will be
-                triggered
-            items_meta(string): json representation from Headline
-                           (for performance - provide only if imprint is in
-                           loop - value should be same)
         Returns: None
         """
-        if items_meta is None:
-            items_meta = self.get_metadata()
+        items_meta = self.get_metadata()
 
         result_meta = []
         # fix existing
@@ -149,10 +142,8 @@ class PremiereServerStub():
             result_meta.append(data)
 
         # Ensure only valid ids are stored.
-        if not all_items:
-            # loaders create FootageItem now
-            all_items = self.get_items(
-                bins=True, sequences=True, footages=True)
+        # loaders create FootageItem now
+        all_items = self.get_items(bins=True, sequences=True, footages=True)
         item_ids = [item.id for item in all_items]
         cleaned_data = []
         for meta in result_meta:
@@ -163,8 +154,15 @@ class PremiereServerStub():
 
             cleaned_data.append(meta)
 
-        payload = json.dumps(cleaned_data, indent=4)
+        return self.write_metadata(cleaned_data)
 
+    def write_metadata(self, metadata):
+        """Replace all AYON metadata of the active document.
+
+        Args:
+            metadata (list[dict]): All metadata entries.
+        """
+        payload = json.dumps(metadata, indent=4)
         res = self.websocketserver.call(
             self.client.call("Premiere.imprint", payload=payload)
         )
@@ -385,7 +383,7 @@ class PremiereServerStub():
 
         return self._handle_return(res)
 
-    def remove_instance(self, instance_id, metadata=None):
+    def remove_instance(self, instance_id):
         """
             Removes instance with 'instance_id' from file's metadata and
             saves them.
@@ -396,21 +394,12 @@ class PremiereServerStub():
                 instance_id(string): instance id
         """
         cleaned_data = []
-
-        if metadata is None:
-            metadata = self.get_metadata()
-
-        for instance in metadata:
+        for instance in self.get_metadata():
             inst_id = instance.get("instance_id") or instance.get("uuid")
             if inst_id != instance_id:
                 cleaned_data.append(instance)
 
-        payload = json.dumps(cleaned_data, indent=4)
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.imprint",
-                                         payload=payload))
-
-        return self._handle_return(res)
+        return self.write_metadata(cleaned_data)
 
     def is_saved(self):
         # TODO
