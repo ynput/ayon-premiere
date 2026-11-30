@@ -14,7 +14,9 @@ from wsrpc_aiohttp import (
 
 from qtpy import QtCore
 
-from ayon_core.lib import Logger, is_in_tests, env_value_to_bool
+from ayon_core.lib import (
+    Logger, is_in_tests, env_value_to_bool, emit_event
+)
 from ayon_core.pipeline import install_host
 from ayon_core.addon import AddonsManager
 from ayon_core.tools.utils import host_tools, get_ayon_qt_app
@@ -213,6 +215,7 @@ class ProcessLauncher(QtCore.QObject):
         if self.is_host_connected:
             self._start_process_timer.stop()
             self._loop_timer.start()
+            emit_event("application.launched")
         elif (
             not self.is_process_running
             or not self.websocket_server_is_running
