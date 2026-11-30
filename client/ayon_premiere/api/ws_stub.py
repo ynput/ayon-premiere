@@ -60,6 +60,13 @@ class PremiereServerStub():
 
         return client
 
+    def call(self, function_name, *args):
+        """Call function of hostscript.jsx with JSON serializable args."""
+        res = self.websocketserver.call(self.client.call(
+            "Premiere.call", function=function_name, args=list(args)
+        ))
+        return self._handle_return(res)
+
     def open(self, path):
         """
             Open file located at 'path' (local).
@@ -163,12 +170,7 @@ class PremiereServerStub():
 
             cleaned_data.append(meta)
 
-        payload = json.dumps(cleaned_data, indent=4)
-
-        res = self.websocketserver.call(
-            self.client.call("Premiere.imprint", payload=payload)
-        )
-        return self._handle_return(res)
+        return self.call("imprint", json.dumps(cleaned_data, indent=4))
 
     def get_active_document_full_name(self):
         """
@@ -405,12 +407,7 @@ class PremiereServerStub():
             if inst_id != instance_id:
                 cleaned_data.append(instance)
 
-        payload = json.dumps(cleaned_data, indent=4)
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.imprint",
-                                         payload=payload))
-
-        return self._handle_return(res)
+        return self.call("imprint", json.dumps(cleaned_data, indent=4))
 
     def is_saved(self):
         # TODO
