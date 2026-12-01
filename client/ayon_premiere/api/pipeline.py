@@ -142,35 +142,6 @@ class PremiereHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
                 instances.append(instance)
         return instances
 
-    def remove_instance(self, instance):
-        """Remove instance from current workfile metadata.
-
-        Updates metadata of current file in File > File Info and removes
-        icon highlight on group layer.
-
-        For SubsetManager
-
-        Args:
-            instance (dict): instance representation from subsetmanager model
-        """
-        stub = self.stub
-
-        if not stub:
-            return
-
-        inst_id = instance.get("instance_id") or instance.get("uuid")  # legacy
-        if not inst_id:
-            log.warning("No instance identifier for {}".format(instance))
-            return
-
-        stub.remove_instance(inst_id)
-
-        if instance.get("members"):
-            item = stub.get_item(instance["members"][0])
-            if item:
-                stub.rename_item(item.id,
-                                 item.name.replace(stub.PUBLISH_ICON, ''))
-
 
 def application_launch():
     """Triggered after start of app"""

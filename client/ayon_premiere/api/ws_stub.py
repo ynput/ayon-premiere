@@ -37,7 +37,6 @@ class PremiereServerStub():
         is opened).
         'self.websocketserver.call' is used as async wrapper
     """
-    PUBLISH_ICON = "\u2117 "
     LOADED_ICON = "\u25bc"
 
     def __init__(self):
@@ -214,51 +213,6 @@ class PremiereServerStub():
               )
         return self._to_records(self._handle_return(res))
 
-    def select_items(self, items):
-        """
-            Select items in Project list
-        Args:
-            items (list): of int item ids
-        """
-        self.websocketserver.call(
-            self.client.call("Premiere.select_items", items=items))
-
-
-    def get_selected_items(self, sequences, bins=False, footages=False):
-        """
-            Same as get_items but using selected items only
-        Args:
-            sequences (bool): return CompItems
-            bins (bool): return Bin
-            footages (bool: return FootageItem
-
-        Returns:
-            (list) of namedtuples
-
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.get_selected_items",
-                                         comps=sequences,
-                                         folders=bins,
-                                         footages=footages)
-                                        )
-        return self._to_records(self._handle_return(res))
-
-    def add_item(self, name, item_type):
-        """
-            Adds either composition or folder to project item list.
-
-            Args:
-                name (str)
-                item_type (str): COMP|FOLDER
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.add_item",
-                                         name=name,
-                                         item_type=item_type))
-
-        return self._handle_return(res)
-
     def get_item(self, item_id):
         """
             Returns metadata for particular 'item_id' or None
@@ -359,21 +313,6 @@ class PremiereServerStub():
         if records:
             return records.pop()
 
-    def rename_item(self, item_id, item_name):
-        """ Replace item with item_name
-
-            Args:
-                item_id (int):
-                item_name (string): label on item in Project list
-
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.rename_item",
-                                         item_id=item_id,
-                                         item_name=item_name))
-
-        return self._handle_return(res)
-
     def delete_item(self, item_id):
         """ Deletes *Item in a file
             Args:
@@ -384,89 +323,6 @@ class PremiereServerStub():
                                         ("Premiere.delete_item",
                                          item_id=item_id))
 
-        return self._handle_return(res)
-
-    def remove_instance(self, instance_id):
-        """
-            Removes instance with 'instance_id' from file's metadata and
-            saves them.
-
-            Keep matching item in file though.
-
-            Args:
-                instance_id(string): instance id
-        """
-        cleaned_data = []
-        for instance in self.get_metadata():
-            inst_id = instance.get("instance_id") or instance.get("uuid")
-            if inst_id != instance_id:
-                cleaned_data.append(instance)
-
-        return self.write_metadata(cleaned_data)
-
-    def is_saved(self):
-        # TODO
-        return True
-
-    def set_label_color(self, item_id, color_idx):
-        """
-            Used for highlight additional information in Project panel.
-            Green color is loaded asset, blue is created asset
-        Args:
-            item_id (int):
-            color_idx (int): 0-16 Label colors from PPRO Project view
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.set_label_color",
-                                         item_id=item_id,
-                                         color_idx=color_idx))
-
-        return self._handle_return(res)
-
-    def get_comp_properties(self, comp_id):
-        """ Get composition information for render purposes
-
-            Returns startFrame, frameDuration, fps, width, height.
-
-            Args:
-                comp_id (int):
-
-            Returns:
-                (PPROItem)
-
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.get_comp_properties",
-                                         item_id=comp_id
-                                         ))
-
-        records = self._to_records(self._handle_return(res))
-        if records:
-            return records.pop()
-
-    def set_comp_properties(self, comp_id, start, duration, frame_rate,
-                            width, height):
-        """
-            Set work area to predefined values (from Ftrack).
-            Work area directs what gets rendered.
-            Beware of rounding, PPRO expects seconds, not frames directly.
-
-        Args:
-            comp_id (int):
-            start (int): workAreaStart in frames
-            duration (int): in frames
-            frame_rate (float): frames in seconds
-            width (int): resolution width
-            height (int): resolution height
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.set_comp_properties",
-                                         item_id=comp_id,
-                                         start=start,
-                                         duration=duration,
-                                         frame_rate=frame_rate,
-                                         width=width,
-                                         height=height))
         return self._handle_return(res)
 
     def save(self):
@@ -494,164 +350,6 @@ class PremiereServerStub():
 
         return self._handle_return(res)
 
-    def get_render_info(self, comp_id):
-        """ Get render queue info for render purposes
-
-            Returns:
-               (list) of (PPROItem): with 'file_name' field
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.get_render_info",
-                                         comp_id=comp_id))
-
-        records = self._to_records(self._handle_return(res))
-        return records
-
-    def get_audio_url(self, item_id):
-        """ Get audio layer absolute url for comp
-
-            Args:
-                item_id (int): composition id
-            Returns:
-                (str): absolute path url
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.get_audio_url",
-                                         item_id=item_id))
-
-        return self._handle_return(res)
-
-    def import_background(self, comp_id, comp_name, files):
-        """
-            Imports backgrounds images to existing or new composition.
-
-            If comp_id is not provided, new composition is created, basic
-            values (width, heights, frameRatio) takes from first imported
-            image.
-
-            All images from background json are imported as a FootageItem and
-            separate layer is created for each of them under composition.
-
-            Order of imported 'files' is important.
-
-            Args:
-                comp_id (int): id of existing composition (null if new)
-                comp_name (str): used when new composition
-                files (list): list of absolute paths to import and
-                add as layers
-
-            Returns:
-                (PPROItem): object with id of created folder, all imported images
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.import_background",
-                                         comp_id=comp_id,
-                                         comp_name=comp_name,
-                                         files=files))
-
-        records = self._to_records(self._handle_return(res))
-        if records:
-            return records.pop()
-
-    def reload_background(self, comp_id, comp_name, files):
-        """
-            Reloads backgrounds images to existing composition.
-
-            It actually deletes complete folder with imported images and
-            created composition for safety.
-
-            Args:
-                comp_id (int): id of existing composition to be overwritten
-                comp_name (str): new name of composition (could be same as old
-                    if version up only)
-                files (list): list of absolute paths to import and
-                    add as layers
-            Returns:
-                (PPROItem): object with id of created folder, all imported images
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.reload_background",
-                                         comp_id=comp_id,
-                                         comp_name=comp_name,
-                                         files=files))
-
-        records = self._to_records(self._handle_return(res))
-        if records:
-            return records.pop()
-
-    def add_item_as_layer(self, comp_id, item_id):
-        """
-            Adds already imported FootageItem ('item_id') as a new
-            layer to composition ('comp_id').
-
-            Args:
-                comp_id (int): id of target composition
-                item_id (int): FootageItem.id
-                comp already found previously
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.add_item_as_layer",
-                                         comp_id=comp_id,
-                                         item_id=item_id))
-
-        records = self._to_records(self._handle_return(res))
-        if records:
-            return records.pop()
-
-    def add_item_instead_placeholder(self, placeholder_item_id, item_id):
-        """
-            Adds item_id to layers where plaeholder_item_id is present.
-
-            1 placeholder could result in multiple loaded containers (eg items)
-
-            Args:
-                placeholder_item_id (int): id of placeholder item
-                item_id (int): loaded FootageItem id
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.add_item_instead_placeholder",  # noqa
-                                         placeholder_item_id=placeholder_item_id,  # noqa
-                                         item_id=item_id))
-
-        return self._handle_return(res)
-
-    def add_placeholder(self, name, width, height, fps, duration):
-        """
-            Adds new FootageItem as a placeholder for workfile builder
-
-            Placeholder requires width etc, currently probably only hardcoded
-            values.
-
-            Args:
-                name (str)
-                width (int)
-                height (int)
-                fps (float)
-                duration (int)
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.add_placeholder",
-                                         name=name,
-                                         width=width,
-                                         height=height,
-                                         fps=fps,
-                                         duration=duration))
-
-        return self._handle_return(res)
-
-    def render(self, folder_url, comp_id):
-        """
-            Render all renderqueueitem to 'folder_url'
-        Args:
-            folder_url(string): local folder path for collecting
-        Returns: None
-        """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.render",
-                                         folder_url=folder_url,
-                                         comp_id=comp_id))
-        return self._handle_return(res)
-
     def get_extension_version(self):
         """Returns version number of installed extension."""
         res = self.websocketserver.call(self.client.call(
@@ -663,11 +361,6 @@ class PremiereServerStub():
         """Returns version number of installed application (17.5...)."""
         res = self.websocketserver.call(self.client.call(
             "Premiere.get_app_version"))
-
-        return self._handle_return(res)
-
-    def close(self):
-        res = self.websocketserver.call(self.client.call("Premiere.close"))
 
         return self._handle_return(res)
 
