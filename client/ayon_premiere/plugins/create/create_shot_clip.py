@@ -227,7 +227,6 @@ workfile.
 
         clips = heroes + [clip for clip, _ in followers]
         previous = self._get_previous_instances(sequence, clips)
-        self._validate_unique_shots(shots, previous)
 
         # Followers take the name of their hero clip
         names_by_node_id = {}
@@ -417,26 +416,6 @@ workfile.
                 instance.get("clipStart"),
             ) in keys
         ]
-
-    def _validate_unique_shots(self, shots, previous):
-        previous_ids = {instance.id for instance in previous}
-        folder_paths = [shot["folderPath"] for shot in shots]
-        taken = {
-            instance["folderPath"]
-            for instance in self.create_context.instances
-            if instance.creator_identifier == SHOT_CREATOR
-            and instance.id not in previous_ids
-        }
-        duplicates = sorted({
-            path for path in folder_paths
-            if path in taken or folder_paths.count(path) > 1
-        })
-        if duplicates:
-            raise CreatorError(
-                "More than one clip would be the shot "
-                f"{', '.join(duplicates)}. Change the shot names, e.g. "
-                "'Count Sequence from', or remove the existing instances."
-            )
 
     def collect_instances(self):
         """The hidden shot, plate and audio creators collect instances."""
