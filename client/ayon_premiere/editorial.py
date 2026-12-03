@@ -327,15 +327,6 @@ def get_shot_data(instance) -> dict[str, Any]:
     return shot_data
 
 
-def sanitize_name(name: str) -> str:
-    """Name as ayon-core names new folders, e.g. `my clip.mov` `my_clip_mov`.
-
-    'Extract Hierarchy To AYON' slugifies the names of the folders it
-    creates, a shot name that differs would not find its folder.
-    """
-    return slugify_string(name)
-
-
 def _format(template: str, data: dict[str, Any], what: str) -> str:
     try:
         return str(template).format(**data)
@@ -369,8 +360,8 @@ def solve_shot(
         rename_index: Position of the clip in the creator run, the step of
             the shot counter.
 
-    Folder names are made valid with `sanitize_name`, as ayon-core names
-    the folders it creates.
+    Folder names are slugified as 'Extract Hierarchy To AYON' names the
+    folders it creates: a shot name that differs would not find its folder.
 
     Returns:
         `folderPath`, `folderName`, `hierarchy`, `hierarchyData` and
@@ -380,11 +371,11 @@ def solve_shot(
     Raises:
         ValueError: A template has an unknown token.
     """
-    clip_name = sanitize_name(clip_name)
+    clip_name = slugify_string(clip_name)
     default_data = {
         "_folder_": "shots",
-        "_sequence_": sanitize_name(sequence_name),
-        "_track_": sanitize_name(track_name),
+        "_sequence_": slugify_string(sequence_name),
+        "_track_": slugify_string(track_name),
         "_clip_": clip_name,
         "_trackIndex_": track_index,
         "_clipIndex_": clip_index,
@@ -409,7 +400,7 @@ def solve_shot(
 
     new_clip_name = None
     if options["clipRename"]:
-        folder_name = sanitize_name(
+        folder_name = slugify_string(
             _format(options["clipName"], fill_data, "clipName"))
         new_clip_name = folder_name
     else:
@@ -443,7 +434,7 @@ def _get_parents(
         parents.append({
             "entity_type": "folder",
             "folder_type": folder_type,
-            "entity_name": sanitize_name(
+            "entity_name": slugify_string(
                 _format(template, fill_data, "hierarchy")),
         })
     return parents

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import copy
 
+from ayon_api import slugify_string
+
 from ayon_core.lib import BoolDef, EnumDef, NumberDef, TextDef, UILabelDef
 from ayon_core.pipeline.create import (
     CreatedInstance,
@@ -322,7 +324,7 @@ workfile.
 
         variant = pre_create_data["clip_variant"] or "main"
         if variant == "<track_name>":
-            variant = editorial.sanitize_name(clip["trackName"])
+            variant = slugify_string(clip["trackName"])
         product_name = f"plate{variant[:1].upper()}{variant[1:]}"
         # Plates of one shot get the track number, then a counter
         suffix = ""
