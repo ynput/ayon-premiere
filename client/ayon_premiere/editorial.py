@@ -41,7 +41,7 @@ _HASHES = re.compile(r"#+")
 _FRAME_NUMBER = r"(?P<index>(?P<padding>0*)\d+)\.\D+\d?$"
 
 
-def get_rate(ticks_per_frame: str) -> float:
+def get_rate(ticks_per_frame: int | str) -> float:
     """Frame rate of a Premiere timebase (ticks per frame)."""
     return TICKS_PER_SECOND / int(ticks_per_frame)
 
@@ -102,7 +102,7 @@ def _make_clip(
     kind: str,
     sequences_cache: dict,
 ) -> otio.schema.Clip:
-    sequence_rate = TICKS_PER_SECOND / sequence_ticks_per_frame
+    sequence_rate = get_rate(sequence_ticks_per_frame)
     record_frames = (
         int(clip_data["end"]) - int(clip_data["start"])
     ) / sequence_ticks_per_frame
@@ -115,7 +115,7 @@ def _make_clip(
         media_ticks_per_frame = (
             int(media["ticksPerFrame"]) or sequence_ticks_per_frame
         )
-    media_rate = TICKS_PER_SECOND / media_ticks_per_frame
+    media_rate = get_rate(media_ticks_per_frame)
     media_start = 0.0
     media_reference = otio.schema.MissingReference()
     if media and media["path"] and not media["isSequence"]:
