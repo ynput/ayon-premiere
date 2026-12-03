@@ -70,10 +70,6 @@ class _ClipInstanceCreator(HiddenCreator):
         self.host.remove_instances(
             [instance.data["instance_id"] for instance in instances]
         )
-        self.forget_instances(instances)
-
-    def forget_instances(self, instances):
-        """Remove instances from the context only, they are stored apart."""
         for instance in instances:
             self._remove_instance_from_context(instance)
 
@@ -245,10 +241,9 @@ workfile.
                 names_by_node_id[clip["nodeId"]] = hero_name
         if names_by_node_id:
             stub.rename_track_items(sequence["sequenceID"], names_by_node_id)
+        # The write below removes them from the workfile
         for instance in previous:
-            self.create_context.creators[
-                instance.creator_identifier
-            ].forget_instances([instance])
+            self._remove_instance_from_context(instance)
 
         instances = []
         shot_instances = []
