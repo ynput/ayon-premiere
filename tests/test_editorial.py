@@ -234,12 +234,12 @@ def test_mixed_rate_media_keeps_record_frames(sequence):
 
 def test_frame_number_without_dot(tmp_path):
     for frame in range(1001, 1011):
-        (tmp_path / f"plate_{frame}.exr").touch()
-    collection, digits = editorial._get_file_sequence(
-        f"{tmp_path}/plate_1001.exr", 10, {})
+        (tmp_path / f"plate{frame}.exr").touch()
+    file_sequence = editorial._get_file_sequence(
+        f"{tmp_path}/plate1001.exr", 10, {})
 
-    assert digits == "1001"
-    assert collection.head == "plate_"
+    assert file_sequence.start_frame == 1001
+    assert file_sequence.name_prefix == "plate"
 
 
 def test_numbered_still_is_not_a_sequence(tmp_path):
@@ -296,3 +296,19 @@ def test_available_handles(sequence):
         .video_tracks()[0].find_clips()[0]
 
     assert editorial.get_available_handles(otio_clip) == (10, 90)
+
+
+def test_adjacent_audio_between_frames_has_no_gap(sequence):
+    media = sequence["audioTracks"][0]["clips"][0]["media"]
+    clips = []
+    end = 0
+    for index in range(10):
+        clip = make_clip(f"part{index}", 0, 1, 0, media)
+        clip["start"] = str(end)
+        end += round(7.3 * TPF)
+        clip["end"] = str(end)
+        clips.append(clip)
+    sequence["audioTracks"][0]["clips"] = clips
+    track = editorial.build_timeline(sequence).audio_tracks()[0]
+
+    assert len(track) == 10

@@ -1,14 +1,10 @@
-"""Editorial: OTIO timeline of a sequence, clip lookup and shot names.
+"""Editorial: OTIO timeline of a sequence and clip lookup.
 
 `build_timeline` converts the output of `getSequenceData` (hostscript.jsx)
 to OpenTimelineIO the way ayon-core's editorial plugins expect it: source
 ranges at the media's timecode (in the sequence rate, as the record
 frames), image sequences as `ImageSequenceReference` numbered from their
 first file.
-
-`solve_shot` is the shot naming of ayon-editorial's `ShotHierarchySolver`
-(itself Hiero's `PublishClip`), trimmed to what Premiere uses. Replace it
-by ayon-editorial once that is released.
 """
 from __future__ import annotations
 
@@ -19,6 +15,14 @@ from typing import Any, Optional
 import clique
 import opentimelineio as otio
 from ayon_api import slugify_string
+from ayon_editorial.otio.builder import (
+    GAP_NONE,
+    ClipSpec,
+    MediaSpec,
+    SequenceSpec,
+    SpeedEffectSpec,
+    TimelineBuilder,
+)
 
 from ayon_core.pipeline import PublishError
 
@@ -49,42 +53,38 @@ def get_rate(ticks_per_frame: int | str) -> float:
 def build_timeline(sequence: dict[str, Any]) -> otio.schema.Timeline:
     """OTIO timeline of a sequence from `getSequenceData`."""
     ticks_per_frame = int(sequence["ticksPerFrame"])
-    rate = get_rate(sequence["ticksPerFrame"])
-    timeline = otio.schema.Timeline(name=sequence["name"])
-    timeline.global_start_time = otio.opentime.RationalTime(
-        int(sequence["zeroPoint"]) / ticks_per_frame, rate
+    builder = TimelineBuilder(
+        sequence["name"],
+        get_rate(ticks_per_frame),
+        int(sequence["zeroPoint"]) / ticks_per_frame,
+        metadata={"premiere": {
+            "sequenceID": sequence["sequenceID"],
+            "width": sequence["width"],
+            "height": sequence["height"],
+            "pixelAspect": get_pixel_aspect(sequence["pixelAspectRatio"]),
+        }},
+        gap_mode=GAP_NONE,
     )
-    timeline.metadata["premiere"] = {
-        "sequenceID": sequence["sequenceID"],
-        "width": sequence["width"],
-        "height": sequence["height"],
-        "pixelAspect": get_pixel_aspect(sequence["pixelAspectRatio"]),
-    }
-
     sequences_cache = {}
     for kind, tracks in (
         (otio.schema.TrackKind.Video, sequence["videoTracks"]),
         (otio.schema.TrackKind.Audio, sequence["audioTracks"]),
     ):
         for track_data in tracks:
-            track = otio.schema.Track(name=track_data["name"], kind=kind)
-            playhead = 0.0
+            track = builder.add_track(track_data["name"], kind)
+            # In ticks: audio clips can start between frames
+            playhead = 0
             for clip_data in track_data["clips"]:
-                start = int(clip_data["start"]) / ticks_per_frame
+                start = int(clip_data["start"])
                 if start > playhead:
-                    track.append(otio.schema.Gap(
-                        source_range=otio.opentime.TimeRange(
-                            otio.opentime.RationalTime(0, rate),
-                            otio.opentime.RationalTime(
-                                start - playhead, rate),
-                        )
-                    ))
-                track.append(_make_clip(
+                    track.append_gap((start - playhead) / ticks_per_frame)
+                otio_clip = track.append_clip(_get_clip_spec(
                     clip_data, ticks_per_frame, kind, sequences_cache
                 ))
-                playhead = int(clip_data["end"]) / ticks_per_frame
-            timeline.tracks.append(track)
-    return timeline
+                if clip_data["disabled"]:
+                    otio_clip.enabled = False
+                playhead = int(clip_data["end"])
+    return builder.build()
 
 
 def get_pixel_aspect(value: str) -> float:
@@ -96,86 +96,72 @@ def get_pixel_aspect(value: str) -> float:
         return 1.0
 
 
-def _make_clip(
+def _get_clip_spec(
     clip_data: dict[str, Any],
     sequence_ticks_per_frame: int,
     kind: str,
     sequences_cache: dict,
-) -> otio.schema.Clip:
-    sequence_rate = get_rate(sequence_ticks_per_frame)
-    record_frames = (
-        int(clip_data["end"]) - int(clip_data["start"])
-    ) / sequence_ticks_per_frame
+) -> ClipSpec:
     media = clip_data["media"]
-
-    # Audio stays in the sequence rate, ayon-core mixes the audio tracks
-    # in timeline frames.
-    media_ticks_per_frame = sequence_ticks_per_frame
-    if media and kind == otio.schema.TrackKind.Video:
-        media_ticks_per_frame = (
-            int(media["ticksPerFrame"]) or sequence_ticks_per_frame
-        )
-    media_rate = get_rate(media_ticks_per_frame)
-    media_start = 0.0
-    media_reference = otio.schema.MissingReference()
+    media_spec = None
+    # Without a media file the source range is in the sequence rate. Audio
+    # stays in it too, ayon-core mixes the audio tracks in timeline frames.
+    ticks_per_frame = sequence_ticks_per_frame
     if media and media["path"] and not media["isSequence"]:
-        media_start = int(media["mediaStart"]) / media_ticks_per_frame
-        duration = otio.opentime.RationalTime(
-            int(media["mediaDuration"]) / media_ticks_per_frame, media_rate
-        )
-        file_sequence = None
         if kind == otio.schema.TrackKind.Video:
-            file_sequence = _get_file_sequence(
-                media["path"], round(duration.value), sequences_cache)
-        if file_sequence is None:
-            media_reference = otio.schema.ExternalReference(
-                target_url=media["path"],
-                available_range=otio.opentime.TimeRange(
-                    otio.opentime.RationalTime(media_start, media_rate),
-                    duration,
-                ),
+            ticks_per_frame = (
+                int(media["ticksPerFrame"]) or sequence_ticks_per_frame
             )
-        else:
-            # Premiere starts image sequences at 0, the files at their
-            # first frame number.
-            collection, digits = file_sequence
-            media_start = float(int(digits))
-            media_reference = _make_sequence_reference(
-                media["path"], collection, digits, duration, media_rate
-            )
+        media_spec = _get_media_spec(
+            media, ticks_per_frame, kind, sequences_cache)
 
-    # In and out points of a retimed clip are in retimed media frames
-    source_start = media_start + (
-        int(clip_data["inPoint"]) / media_ticks_per_frame
-        * abs(clip_data["speed"])
-    )
-    # The source range is in the sequence rate, as the record frames of
-    # the clip; ayon-core conforms it to the media rate.
-    source_range = otio.opentime.TimeRange(
-        otio.opentime.RationalTime(
-            source_start, media_rate).rescaled_to(sequence_rate),
-        otio.opentime.RationalTime(record_frames, sequence_rate),
-    )
-    otio_clip = otio.schema.Clip(
-        name=clip_data["name"],
-        media_reference=media_reference,
-        source_range=source_range,
-    )
-    if media:
-        otio_clip.metadata["premiere"] = {"mediaPath": media["path"]}
     speed = clip_data["speed"] * (-1 if clip_data["reversed"] else 1)
-    if speed != 1:
-        otio_clip.effects.append(
-            otio.schema.LinearTimeWarp(time_scalar=speed))
-    if clip_data["disabled"]:
-        otio_clip.enabled = False
-    return otio_clip
+    return ClipSpec(
+        name=clip_data["name"],
+        # In and out points of a retimed clip are in retimed media frames
+        source_offset=(
+            int(clip_data["inPoint"]) / ticks_per_frame
+            * abs(clip_data["speed"])
+        ),
+        duration=(
+            int(clip_data["end"]) - int(clip_data["start"])
+        ) / sequence_ticks_per_frame,
+        media=media_spec,
+        effects=[SpeedEffectSpec(speed)],
+        metadata={"premiere": {"mediaPath": media["path"]}} if media else {},
+    )
+
+
+def _get_media_spec(
+    media: dict[str, Any],
+    ticks_per_frame: int,
+    kind: str,
+    sequences_cache: dict,
+) -> MediaSpec:
+    duration = int(media["mediaDuration"]) / ticks_per_frame
+    file_sequence = None
+    if kind == otio.schema.TrackKind.Video:
+        file_sequence = _get_file_sequence(
+            media["path"], round(duration), sequences_cache)
+    if file_sequence is None:
+        start = int(media["mediaStart"]) / ticks_per_frame
+    else:
+        # Premiere starts image sequences at 0, the files at their first
+        # frame number.
+        start = file_sequence.start_frame
+    return MediaSpec(
+        target_url=media["path"],
+        available_start=start,
+        available_duration=duration,
+        rate=get_rate(ticks_per_frame),
+        sequence=file_sequence,
+    )
 
 
 def _get_file_sequence(
     path: str, frames: int, cache: dict
-) -> Optional[tuple[clique.Collection, str]]:
-    """File sequence of `path` and the frame digits of `path` in it.
+) -> Optional[SequenceSpec]:
+    """Image sequence that `path` is the first file of.
 
     Only when the files cover the media's `frames` from `path` on: a
     numbered still from a render folder is not its sequence.
@@ -196,30 +182,14 @@ def _get_file_sequence(
         digits = collection.match(filename).group("index")
         first = int(digits)
         if set(range(first, first + frames)) <= collection.indexes:
-            return collection, digits
+            return SequenceSpec(
+                target_url_base=dirname.replace("\\", "/") + "/",
+                name_prefix=collection.head,
+                name_suffix=collection.tail,
+                start_frame=first,
+                padding=len(digits),
+            )
     return None
-
-
-def _make_sequence_reference(
-    path: str,
-    collection: clique.Collection,
-    digits: str,
-    duration: otio.opentime.RationalTime,
-    rate: float,
-) -> otio.schema.ImageSequenceReference:
-    start_frame = int(digits)
-    return otio.schema.ImageSequenceReference(
-        target_url_base=os.path.dirname(path).replace("\\", "/") + "/",
-        name_prefix=collection.head,
-        name_suffix=collection.tail,
-        start_frame=start_frame,
-        frame_step=1,
-        rate=rate,
-        frame_zero_padding=len(digits),
-        available_range=otio.opentime.TimeRange(
-            otio.opentime.RationalTime(start_frame, rate), duration
-        ),
-    )
 
 
 def get_available_handles(otio_clip: otio.schema.Clip) -> tuple[int, int]:
