@@ -1,4 +1,4 @@
-"""Editorial: OTIO timeline of a sequence and clip lookup.
+"""Editorial: OTIO timeline of a sequence, selected clips and clip lookup.
 
 `build_timeline` converts the output of `getSequenceData` (hostscript.jsx)
 to OpenTimelineIO the way ayon-core's editorial plugins expect it: source
@@ -9,7 +9,6 @@ first file.
 from __future__ import annotations
 
 import os
-import re
 from typing import Any, Optional
 
 import clique
@@ -23,24 +22,13 @@ from ayon_editorial.otio.builder import (
     SpeedEffectSpec,
     TimelineBuilder,
 )
+from ayon_editorial.shots.clip import ClipInfo
 
 from ayon_core.pipeline import PublishError
 
 # Premiere's time unit
 TICKS_PER_SECOND = 254016000000
 
-# Folder type of each hierarchy token (`{track}` makes a sequence folder).
-FOLDER_TYPES = {
-    "shot": "shot",
-    "folder": "folder",
-    "episode": "episode",
-    "sequence": "sequence",
-    "track": "sequence",
-}
-HIERARCHY_KEYS = ("folder", "episode", "sequence", "track", "shot")
-
-_PARENT_TOKEN = re.compile(r"\{([A-Za-z_]*?)\}")
-_HASHES = re.compile(r"#+")
 # Frame number right before the extension: `name.1001.exr`, `name1001.png`
 _FRAME_NUMBER = r"(?P<index>(?P<padding>0*)\d+)\.\D+\d?$"
 
@@ -270,6 +258,55 @@ def find_clip(
     return None
 
 
+def get_selected_clips(
+    sequence: dict[str, Any], hero_track: Optional[str] = None
+) -> list[tuple[dict[str, Any], ClipInfo]]:
+    """Selected video clips and their `ClipInfo`, in timeline order.
+
+    With vertical sync the clips of the hero track come first, they
+    make the shots of the clips of the other tracks inside their range.
+
+    The names are slugified as 'Extract Hierarchy To AYON' names the
+    folders it creates: a shot name that differs would not find its
+    folder.
+    """
+    ticks_per_frame = int(sequence["ticksPerFrame"])
+    selected = []
+    for track in sequence["videoTracks"]:
+        for clip_index, clip in enumerate(track["clips"], start=1):
+            if not (clip["selected"] and clip["media"]):
+                continue
+            clip = dict(
+                clip,
+                start=int(clip["start"]),
+                end=int(clip["end"]),
+                trackIndex=track["index"],
+            )
+            media_ticks_per_frame = (
+                int(clip["media"]["ticksPerFrame"]) or ticks_per_frame
+            )
+            selected.append((clip, ClipInfo(
+                uid=clip["nodeId"],
+                name=slugify_string(clip["name"]),
+                index=clip_index,
+                track_name=slugify_string(track["name"]),
+                track_index=track["index"] + 1,
+                sequence_name=slugify_string(sequence["name"]),
+                timeline_in=clip["start"] // ticks_per_frame,
+                timeline_out=clip["end"] // ticks_per_frame - 1,
+                source_in=int(clip["inPoint"]) // media_ticks_per_frame,
+                source_out=(
+                    int(clip["outPoint"]) // media_ticks_per_frame - 1
+                ),
+            )))
+    selected.sort(key=lambda item: (
+        hero_track is not None and item[1].track_name != hero_track,
+        item[1].timeline_in,
+        item[1].track_index,
+    ))
+    return selected
+
+
 def get_instance_clip(instance) -> otio.schema.Clip:
     """OTIO clip of an editorial publish instance."""
     otio_clip = find_clip(instance.context.data["otioTimeline"], instance.data)
@@ -295,116 +332,3 @@ def get_shot_data(instance) -> dict[str, Any]:
             description="Enable the shot instance of the plate or audio.",
         )
     return shot_data
-
-
-def _format(template: str, data: dict[str, Any], what: str) -> str:
-    try:
-        return str(template).format(**data)
-    except (KeyError, IndexError) as exc:
-        raise ValueError(
-            f"Unknown token {exc} in {what} '{template}'. "
-            f"Known: {sorted(data)}"
-        ) from exc
-
-
-def solve_shot(
-    options: dict[str, Any],
-    sequence_name: str,
-    clip_name: str,
-    clip_index: int,
-    track_name: str,
-    track_index: int,
-    rename_index: int,
-) -> dict[str, Any]:
-    """Solve the shot folder of one clip.
-
-    Args:
-        options: Creator options: `hierarchy`, `clipRename`, `clipName`,
-            `countFrom`, `countSteps` and the hierarchy tokens `folder`,
-            `episode`, `sequence`, `track` and `shot`.
-        sequence_name: Name of the sequence, the `_sequence_` token.
-        clip_name: Name of the clip, the `_clip_` token.
-        clip_index: Index of the clip on its track, `_clipIndex_`.
-        track_name: Name of the clip's track, `_track_`.
-        track_index: Index of the clip's track, `_trackIndex_`.
-        rename_index: Position of the clip in the creator run, the step of
-            the shot counter.
-
-    Folder names are slugified as 'Extract Hierarchy To AYON' names the
-    folders it creates: a shot name that differs would not find its folder.
-
-    Returns:
-        `folderPath`, `folderName`, `hierarchy`, `hierarchyData` and
-        `parents` (as `CollectHierarchy` of ayon-core reads them), and
-        `newClipName`: the name to give the clip (its shot), or None.
-
-    Raises:
-        ValueError: A template has an unknown token.
-    """
-    clip_name = slugify_string(clip_name)
-    default_data = {
-        "_folder_": "shots",
-        "_sequence_": slugify_string(sequence_name),
-        "_track_": slugify_string(track_name),
-        "_clip_": clip_name,
-        "_trackIndex_": track_index,
-        "_clipIndex_": clip_index,
-    }
-    hierarchy = options["hierarchy"]
-    hierarchy_data = {key: options[key] for key in HIERARCHY_KEYS}
-
-    # `#` runs are the shot counter, padded to the run length
-    formatting = dict(default_data)
-    formatting["shot"] = (
-        options["countFrom"] + options["countSteps"] * rename_index
-    )
-    formatted = {}
-    for key, value in hierarchy_data.items():
-        value = _HASHES.sub(lambda m: "{shot:0>%d}" % len(m.group(0)), value)
-        formatted[key] = _format(value, formatting, f"{key} option")
-
-    fill_data = dict(default_data)
-    fill_data.update(formatted)
-    parents = _get_parents(hierarchy, fill_data)
-    hierarchy_filled = "/".join(parent["entity_name"] for parent in parents)
-
-    new_clip_name = None
-    if options["clipRename"]:
-        folder_name = slugify_string(
-            _format(options["clipName"], fill_data, "clipName"))
-        new_clip_name = folder_name
-    else:
-        folder_name = clip_name
-    formatted["shot"] = folder_name
-
-    return {
-        "folderPath": f"/{hierarchy_filled}/{folder_name}",
-        "folderName": folder_name,
-        "hierarchy": hierarchy_filled,
-        "hierarchyData": formatted,
-        "parents": parents,
-        "newClipName": new_clip_name,
-    }
-
-
-def _get_parents(
-    hierarchy: str, fill_data: dict[str, Any]
-) -> list[dict[str, str]]:
-    """One parent folder per segment of the hierarchy template."""
-    parents = []
-    for template in hierarchy.split("/"):
-        tokens = _PARENT_TOKEN.findall(template)
-        token = tokens[-1].strip("_") if tokens else "folder"
-        folder_type = FOLDER_TYPES.get(token)
-        if not folder_type:
-            raise ValueError(
-                f"Missing folder type for `{token}`. "
-                f"Valid types are: {list(FOLDER_TYPES)}"
-            )
-        parents.append({
-            "entity_type": "folder",
-            "folder_type": folder_type,
-            "entity_name": slugify_string(
-                _format(template, fill_data, "hierarchy")),
-        })
-    return parents

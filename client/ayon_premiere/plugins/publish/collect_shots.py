@@ -29,7 +29,11 @@ class CollectShots(pyblish.api.InstancePlugin):
 
         otio_clip = editorial.get_instance_clip(instance)
         instance.data["otioClip"] = otio_clip
-        instance.data.update(instance.data["creator_attributes"])
+        attributes = instance.data["creator_attributes"]
+        instance.data.update({
+            key: attributes[key]
+            for key in ("workfileFrameStart", "handleStart", "handleEnd")
+        })
 
         otio_timeline = instance.context.data["otioTimeline"]
         sequence = otio_timeline.metadata["premiere"]

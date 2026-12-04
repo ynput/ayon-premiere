@@ -5,6 +5,8 @@ at 25 fps: movies with embedded timecode and a PNG sequence 1001-1100.
 """
 import opentimelineio as otio
 import pytest
+from ayon_api import slugify_string
+from ayon_editorial.shots.hierarchy import ShotHierarchySolver
 
 from ayon_premiere import editorial
 
@@ -164,58 +166,6 @@ def test_find_clip_moved_to_other_track(sequence):
     assert editorial.find_clip(timeline, dict(key, clipName="gone")) is None
 
 
-OPTIONS = {
-    "hierarchy": "{folder}/{sequence}",
-    "clipRename": True,
-    "clipName": "{track}{sequence}{shot}",
-    "countFrom": 10,
-    "countSteps": 10,
-    "folder": "shots",
-    "episode": "ep01",
-    "sequence": "sq01",
-    "track": "{_track_}",
-    "shot": "sh###",
-}
-
-
-def test_solve_shot_counter_and_rename():
-    shot = editorial.solve_shot(
-        OPTIONS, "edit v1", "clipA.mov", 1, "Video 1", 1, rename_index=2)
-
-    assert shot["folderPath"] == "/shots/sq01/Video_1sq01sh030"
-    assert shot["newClipName"] == "Video_1sq01sh030"
-    assert shot["parents"] == [
-        {"entity_type": "folder", "folder_type": "folder",
-         "entity_name": "shots"},
-        {"entity_type": "folder", "folder_type": "sequence",
-         "entity_name": "sq01"},
-    ]
-
-
-def test_solve_shot_keeps_clip_name():
-    shot = editorial.solve_shot(
-        dict(OPTIONS, clipRename=False), "edit", "my clip.mov", 1,
-        "Video 1", 1, rename_index=0)
-
-    assert shot["folderPath"] == "/shots/sq01/my_clip_mov"
-    assert shot["newClipName"] is None
-
-
-def test_solve_shot_unknown_token():
-    with pytest.raises(ValueError, match="Unknown token"):
-        editorial.solve_shot(
-            dict(OPTIONS, clipName="{nope}"), "edit", "clip", 1,
-            "Video 1", 1, rename_index=0)
-
-
-def test_solve_shot_sanitizes_clip_name():
-    shot = editorial.solve_shot(
-        dict(OPTIONS, clipRename=False), "edit", "Director's cut \\ v2",
-        1, "Video 1", 1, rename_index=0)
-
-    assert shot["folderPath"] == "/shots/sq01/Directors_cut_v2"
-
-
 def test_mixed_rate_media_keeps_record_frames(sequence):
     # 24 fps movie in the 25 fps sequence
     clip = sequence["videoTracks"][0]["clips"][0]
@@ -269,16 +219,6 @@ def test_find_clip_tells_shot_clips_apart(sequence):
         .start_time.to_frames() == 60
 
 
-def test_solve_shot_sanitizes_templates():
-    shot = editorial.solve_shot(
-        dict(OPTIONS, sequence="sq 01", clipName="{sequence}-{shot}"),
-        "edit", "clip", 1, "Video 1", 1, rename_index=0)
-
-    assert shot["folderPath"] == "/shots/sq_01/sq_01_sh010"
-    assert shot["newClipName"] == "sq_01_sh010"
-    assert shot["parents"][1]["entity_name"] == "sq_01"
-
-
 def test_available_handles_scale_with_speed(sequence):
     # Media 90000-90149; 50 record frames from source frame 90070
     clip = sequence["videoTracks"][0]["clips"][0]
@@ -312,3 +252,97 @@ def test_adjacent_audio_between_frames_has_no_gap(sequence):
     track = editorial.build_timeline(sequence).audio_tracks()[0]
 
     assert len(track) == 10
+
+
+OPTIONS = {
+    "hierarchy": "{folder}/{sequence}",
+    "clipRename": True,
+    "clipName": "{track}{sequence}{shot}",
+    "countFrom": 10,
+    "countSteps": 10,
+    "folder": "shots",
+    "episode": "ep01",
+    "sequence": "sq01",
+    "track": "{_track_}",
+    "shot": "sh###",
+    "clipVariant": "main",
+}
+
+
+def solve(sequence, options, hero_track=None):
+    """Shots of the selected clips, as `CreateShotClip.create` solves them."""
+    solver = ShotHierarchySolver(
+        dict(options, vSyncTrack=hero_track or ""),
+        slugify_string(sequence["name"]),
+        [track["name"] for track in sequence["videoTracks"]],
+    )
+    return [
+        solver.solve(clip_info, index).data | {"clipName": clip["name"]}
+        for index, (clip, clip_info) in enumerate(
+            editorial.get_selected_clips(sequence, hero_track))
+    ]
+
+
+def select_all(sequence):
+    for track in sequence["videoTracks"]:
+        for clip in track["clips"]:
+            clip["selected"] = True
+
+
+def test_selected_clips(sequence):
+    sequence["name"] = "edit v1"
+    select_all(sequence)
+    selected = editorial.get_selected_clips(sequence)
+
+    assert [(clip["name"], info.track_index) for clip, info in selected] == [
+        ("clipA.mov", 1), ("clipA.mov", 1), ("plateD.1001.png", 2)]
+    clip, info = selected[1]
+    assert (info.name, info.track_name, info.sequence_name) == (
+        "clipA_mov", "Video_1", "edit_v1")
+    assert (info.index, info.timeline_in, info.timeline_out) == (2, 60, 79)
+    assert clip["trackIndex"] == 0
+
+
+def test_shot_counter_and_rename(sequence):
+    select_all(sequence)
+    shots = solve(sequence, OPTIONS)
+
+    assert [shot["folderPath"] for shot in shots] == [
+        "/shots/sq01/Video_1sq01sh010",
+        "/shots/sq01/Video_1sq01sh020",
+        "/shots/sq01/Video_2sq01sh030",
+    ]
+    assert shots[0]["parents"] == [
+        {"entity_type": "folder", "folder_type": "folder",
+         "entity_name": "shots"},
+        {"entity_type": "sequence", "folder_type": "sequence",
+         "entity_name": "sq01"},
+    ]
+    assert shots[0]["productName"] == "plateMain"
+
+
+def test_shot_keeps_slugified_clip_name(sequence):
+    sequence["videoTracks"][0]["clips"][0]["name"] = "Director's cut \\ v2"
+    sequence["videoTracks"][0]["clips"][0]["selected"] = True
+    shot, = solve(sequence, dict(OPTIONS, clipRename=False))
+
+    assert shot["folderPath"] == "/shots/sq01/Directors_cut_v2"
+
+
+def test_shot_unknown_token(sequence):
+    select_all(sequence)
+    with pytest.raises(ValueError, match="Unknown token"):
+        solve(sequence, dict(OPTIONS, clipName="{nope}"))
+
+
+def test_vertical_sync_follower_takes_hero_shot(sequence):
+    plate = sequence["videoTracks"][1]["clips"][0]
+    plate["end"] = ticks(80)
+    select_all(sequence)
+    selected = editorial.get_selected_clips(sequence, "Video_1")
+    shots = solve(sequence, dict(OPTIONS, vSyncOn=True), "Video_1")
+
+    assert [info.track_index for _, info in selected] == [1, 1, 2]
+    assert shots[2]["folderPath"] == shots[1]["folderPath"]
+    assert shots[2]["heroTrack"] is False
+    assert shots[2]["productName"] == "plateMain2"
