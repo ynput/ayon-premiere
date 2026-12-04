@@ -801,6 +801,165 @@ function printMsg(msg){
     alert(msg);
 }
 
+function _getSequenceById(sequenceID){
+    var sequences = app.project.sequences;
+    for (var i = 0; i < sequences.numSequences; i++) {
+        if (sequences[i].sequenceID === sequenceID) {
+            return sequences[i];
+        }
+    }
+    return null;
+}
+
+function _getMediaData(projectItem, cache){
+    /**
+     * Media of a project item, times in ticks as strings.
+     *
+     * Reads the intrinsic columns by id, their names are localized.
+     */
+    var key = projectItem.nodeId;
+    if (cache.hasOwnProperty(key)) {
+        return cache[key];
+    }
+    var columnIds = [
+        "Column.Intrinsic.MediaStart",
+        "Column.Intrinsic.MediaDuration"
+    ];
+    var values = {};
+    var columns = JSON.parse(projectItem.getProjectColumnsMetadata());
+    for (var i = 0; i < columns.length; i++) {
+        if (columnIds.indexOf(columns[i].ColumnID) >= 0) {
+            values[columns[i].ColumnID] = columns[i].ColumnValue;
+        }
+    }
+    var data = {
+        "name": projectItem.name,
+        "path": projectItem.getMediaPath() || "",
+        "isSequence": Boolean(projectItem.isSequence()),
+        "isOffline": Boolean(projectItem.isOffline()),
+        "ticksPerFrame": String(projectItem.interpretedTimebase),
+        "mediaStart": values["Column.Intrinsic.MediaStart"] || "0",
+        "mediaDuration": values["Column.Intrinsic.MediaDuration"] || "0"
+    };
+    cache[key] = data;
+    return data;
+}
+
+function _getTracksData(tracks, mediaCache){
+    var result = [];
+    for (var t = 0; t < tracks.numTracks; t++) {
+        var track = tracks[t];
+        var clips = [];
+        for (var c = 0; c < track.clips.numItems; c++) {
+            var clip = track.clips[c];
+            var projectItem = clip.projectItem;
+            clips.push({
+                "name": clip.name,
+                "nodeId": clip.nodeId,
+                "start": String(clip.start.ticks),
+                "end": String(clip.end.ticks),
+                "inPoint": String(clip.inPoint.ticks),
+                "outPoint": String(clip.outPoint.ticks),
+                "speed": clip.getSpeed(),
+                "reversed": Boolean(clip.isSpeedReversed()),
+                "disabled": Boolean(clip.disabled),
+                "selected": Boolean(clip.isSelected()),
+                "media": projectItem ? _getMediaData(projectItem, mediaCache) : null
+            });
+        }
+        result.push({"name": track.name, "index": t, "clips": clips});
+    }
+    return result;
+}
+
+function getSequenceData(sequenceID){
+    /**
+     * Tracks and clips of a sequence, the active one without `sequenceID`.
+     *
+     * Times are ticks as strings, they don't fit a double.
+     */
+    var sequence = app.project.activeSequence;
+    if (sequenceID) {
+        sequence = _getSequenceById(sequenceID);
+    }
+    if (!sequence) {
+        if (sequenceID) {
+            return _prepareError("There is no sequence with id " + sequenceID);
+        }
+        return _prepareError("There is no active sequence");
+    }
+    try {
+        return _getSequenceJSON(sequence);
+    } catch (error) {
+        return _prepareError(
+            "Reading sequence '" + sequence.name + "' failed: " +
+            error.toString() + " (hostscript.jsx line " + error.line + ")");
+    }
+}
+
+function _getSequenceJSON(sequence){
+    var mediaCache = {};
+    return JSON.stringify({
+        "name": sequence.name,
+        "sequenceID": sequence.sequenceID,
+        "ticksPerFrame": String(sequence.timebase),
+        "zeroPoint": String(sequence.zeroPoint),
+        "width": sequence.frameSizeHorizontal,
+        "height": sequence.frameSizeVertical,
+        "pixelAspectRatio": String(
+            sequence.getSettings().videoPixelAspectRatio),
+        "videoTracks": _getTracksData(sequence.videoTracks, mediaCache),
+        "audioTracks": _getTracksData(sequence.audioTracks, mediaCache)
+    });
+}
+
+function getVideoTrackNames(){
+    var names = [];
+    var sequence = app.project.activeSequence;
+    if (sequence) {
+        for (var t = 0; t < sequence.videoTracks.numTracks; t++) {
+            names.push(sequence.videoTracks[t].name);
+        }
+    }
+    return _prepareSingleValue(names);
+}
+
+function renameTrackItems(sequenceID, namesByNodeId){
+    /**
+     * Rename clips of a sequence, with the clips linked to them.
+     *
+     * Args:
+     *     sequenceID (str): sequence of the clips
+     *     namesByNodeId (object): new name by clip nodeId
+     */
+    var sequence = _getSequenceById(sequenceID);
+    if (!sequence) {
+        return _prepareError("There is no sequence with id " + sequenceID);
+    }
+    var renamed = [];
+    var trackGroups = [sequence.videoTracks, sequence.audioTracks];
+    for (var g = 0; g < trackGroups.length; g++) {
+        for (var t = 0; t < trackGroups[g].numTracks; t++) {
+            var clips = trackGroups[g][t].clips;
+            for (var c = 0; c < clips.numItems; c++) {
+                var clip = clips[c];
+                if (!namesByNodeId.hasOwnProperty(clip.nodeId)) {
+                    continue;
+                }
+                var name = namesByNodeId[clip.nodeId];
+                // null when the clip has no linked clips
+                var linked = clip.getLinkedItems();
+                for (var l = 0; linked && l < linked.numItems; l++) {
+                    linked[l].name = name;
+                }
+                clip.name = name;
+                renamed.push(clip.nodeId);
+            }
+        }
+    }
+    return _prepareSingleValue(renamed);
+}
+
 function getMetadataSeq(){
     /**
      * Returns dummy sequence used to store AYON metadata

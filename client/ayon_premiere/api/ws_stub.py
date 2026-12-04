@@ -67,6 +67,21 @@ class PremiereServerStub():
         ))
         return self._handle_return(res)
 
+    def get_sequence_data(self, sequence_id=None):
+        """Tracks and clips of a sequence, the active one if not set.
+
+        Times are ticks (strings), see `getSequenceData` in hostscript.jsx.
+        """
+        return self.call("getSequenceData", sequence_id or "")
+
+    def get_video_track_names(self):
+        """Names of the video tracks of the active sequence."""
+        return self.call("getVideoTrackNames") or []
+
+    def rename_track_items(self, sequence_id, names_by_node_id):
+        """Rename clips of a sequence, with their linked clips."""
+        return self.call("renameTrackItems", sequence_id, names_by_node_id)
+
     def open(self, path):
         """
             Open file located at 'path' (local).

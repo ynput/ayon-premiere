@@ -142,6 +142,34 @@ class PremiereHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
                 instances.append(instance)
         return instances
 
+    def write_instances(self, instances_data, remove_ids=()):
+        """Store instances, replacing those with the same instance id.
+
+        All in one write, every write is a step in Premiere's undo history.
+
+        Args:
+            instances_data (list[dict]): `data_to_store()` of instances
+            remove_ids (Iterable[str]): instance ids to remove
+        """
+        by_id = {data["instance_id"]: data for data in instances_data}
+        remove_ids = set(remove_ids)
+        metadata = []
+        for item in self.stub.get_metadata():
+            if item.get("instance_id") in remove_ids:
+                continue
+            data = by_id.pop(item.get("instance_id"), None)
+            metadata.append(item if data is None else data)
+        metadata.extend(by_id.values())
+        self.stub.write_metadata(metadata)
+
+    def remove_instances(self, instance_ids):
+        """Remove instances by their instance id, in one write."""
+        instance_ids = set(instance_ids)
+        self.stub.write_metadata([
+            item for item in self.stub.get_metadata()
+            if item.get("instance_id") not in instance_ids
+        ])
+
     def remove_instance(self, instance):
         """Remove instance from current workfile metadata.
 
