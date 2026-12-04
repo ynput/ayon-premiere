@@ -1,42 +1,34 @@
-"""Editorial: OTIO timeline of a sequence, clip lookup and shot names.
+"""Editorial: OTIO timeline of a sequence, selected clips and clip lookup.
 
 `build_timeline` converts the output of `getSequenceData` (hostscript.jsx)
 to OpenTimelineIO the way ayon-core's editorial plugins expect it: source
 ranges at the media's timecode (in the sequence rate, as the record
 frames), image sequences as `ImageSequenceReference` numbered from their
 first file.
-
-`solve_shot` is the shot naming of ayon-editorial's `ShotHierarchySolver`
-(itself Hiero's `PublishClip`), trimmed to what Premiere uses. Replace it
-by ayon-editorial once that is released.
 """
 from __future__ import annotations
 
 import os
-import re
 from typing import Any, Optional
 
 import clique
 import opentimelineio as otio
 from ayon_api import slugify_string
+from ayon_editorial.otio.builder import (
+    GAP_NONE,
+    ClipSpec,
+    MediaSpec,
+    SequenceSpec,
+    SpeedEffectSpec,
+    TimelineBuilder,
+)
+from ayon_editorial.shots.clip import ClipInfo
 
 from ayon_core.pipeline import PublishError
 
 # Premiere's time unit
 TICKS_PER_SECOND = 254016000000
 
-# Folder type of each hierarchy token (`{track}` makes a sequence folder).
-FOLDER_TYPES = {
-    "shot": "shot",
-    "folder": "folder",
-    "episode": "episode",
-    "sequence": "sequence",
-    "track": "sequence",
-}
-HIERARCHY_KEYS = ("folder", "episode", "sequence", "track", "shot")
-
-_PARENT_TOKEN = re.compile(r"\{([A-Za-z_]*?)\}")
-_HASHES = re.compile(r"#+")
 # Frame number right before the extension: `name.1001.exr`, `name1001.png`
 _FRAME_NUMBER = r"(?P<index>(?P<padding>0*)\d+)\.\D+\d?$"
 
@@ -49,42 +41,38 @@ def get_rate(ticks_per_frame: int | str) -> float:
 def build_timeline(sequence: dict[str, Any]) -> otio.schema.Timeline:
     """OTIO timeline of a sequence from `getSequenceData`."""
     ticks_per_frame = int(sequence["ticksPerFrame"])
-    rate = get_rate(sequence["ticksPerFrame"])
-    timeline = otio.schema.Timeline(name=sequence["name"])
-    timeline.global_start_time = otio.opentime.RationalTime(
-        int(sequence["zeroPoint"]) / ticks_per_frame, rate
+    builder = TimelineBuilder(
+        sequence["name"],
+        get_rate(ticks_per_frame),
+        int(sequence["zeroPoint"]) / ticks_per_frame,
+        metadata={"premiere": {
+            "sequenceID": sequence["sequenceID"],
+            "width": sequence["width"],
+            "height": sequence["height"],
+            "pixelAspect": get_pixel_aspect(sequence["pixelAspectRatio"]),
+        }},
+        gap_mode=GAP_NONE,
     )
-    timeline.metadata["premiere"] = {
-        "sequenceID": sequence["sequenceID"],
-        "width": sequence["width"],
-        "height": sequence["height"],
-        "pixelAspect": get_pixel_aspect(sequence["pixelAspectRatio"]),
-    }
-
     sequences_cache = {}
     for kind, tracks in (
         (otio.schema.TrackKind.Video, sequence["videoTracks"]),
         (otio.schema.TrackKind.Audio, sequence["audioTracks"]),
     ):
         for track_data in tracks:
-            track = otio.schema.Track(name=track_data["name"], kind=kind)
-            playhead = 0.0
+            track = builder.add_track(track_data["name"], kind)
+            # In ticks: audio clips can start between frames
+            playhead = 0
             for clip_data in track_data["clips"]:
-                start = int(clip_data["start"]) / ticks_per_frame
+                start = int(clip_data["start"])
                 if start > playhead:
-                    track.append(otio.schema.Gap(
-                        source_range=otio.opentime.TimeRange(
-                            otio.opentime.RationalTime(0, rate),
-                            otio.opentime.RationalTime(
-                                start - playhead, rate),
-                        )
-                    ))
-                track.append(_make_clip(
+                    track.append_gap((start - playhead) / ticks_per_frame)
+                otio_clip = track.append_clip(_get_clip_spec(
                     clip_data, ticks_per_frame, kind, sequences_cache
                 ))
-                playhead = int(clip_data["end"]) / ticks_per_frame
-            timeline.tracks.append(track)
-    return timeline
+                if clip_data["disabled"]:
+                    otio_clip.enabled = False
+                playhead = int(clip_data["end"])
+    return builder.build()
 
 
 def get_pixel_aspect(value: str) -> float:
@@ -96,86 +84,72 @@ def get_pixel_aspect(value: str) -> float:
         return 1.0
 
 
-def _make_clip(
+def _get_clip_spec(
     clip_data: dict[str, Any],
     sequence_ticks_per_frame: int,
     kind: str,
     sequences_cache: dict,
-) -> otio.schema.Clip:
-    sequence_rate = get_rate(sequence_ticks_per_frame)
-    record_frames = (
-        int(clip_data["end"]) - int(clip_data["start"])
-    ) / sequence_ticks_per_frame
+) -> ClipSpec:
     media = clip_data["media"]
-
-    # Audio stays in the sequence rate, ayon-core mixes the audio tracks
-    # in timeline frames.
-    media_ticks_per_frame = sequence_ticks_per_frame
-    if media and kind == otio.schema.TrackKind.Video:
-        media_ticks_per_frame = (
-            int(media["ticksPerFrame"]) or sequence_ticks_per_frame
-        )
-    media_rate = get_rate(media_ticks_per_frame)
-    media_start = 0.0
-    media_reference = otio.schema.MissingReference()
+    media_spec = None
+    # Without a media file the source range is in the sequence rate. Audio
+    # stays in it too, ayon-core mixes the audio tracks in timeline frames.
+    ticks_per_frame = sequence_ticks_per_frame
     if media and media["path"] and not media["isSequence"]:
-        media_start = int(media["mediaStart"]) / media_ticks_per_frame
-        duration = otio.opentime.RationalTime(
-            int(media["mediaDuration"]) / media_ticks_per_frame, media_rate
-        )
-        file_sequence = None
         if kind == otio.schema.TrackKind.Video:
-            file_sequence = _get_file_sequence(
-                media["path"], round(duration.value), sequences_cache)
-        if file_sequence is None:
-            media_reference = otio.schema.ExternalReference(
-                target_url=media["path"],
-                available_range=otio.opentime.TimeRange(
-                    otio.opentime.RationalTime(media_start, media_rate),
-                    duration,
-                ),
+            ticks_per_frame = (
+                int(media["ticksPerFrame"]) or sequence_ticks_per_frame
             )
-        else:
-            # Premiere starts image sequences at 0, the files at their
-            # first frame number.
-            collection, digits = file_sequence
-            media_start = float(int(digits))
-            media_reference = _make_sequence_reference(
-                media["path"], collection, digits, duration, media_rate
-            )
+        media_spec = _get_media_spec(
+            media, ticks_per_frame, kind, sequences_cache)
 
-    # In and out points of a retimed clip are in retimed media frames
-    source_start = media_start + (
-        int(clip_data["inPoint"]) / media_ticks_per_frame
-        * abs(clip_data["speed"])
-    )
-    # The source range is in the sequence rate, as the record frames of
-    # the clip; ayon-core conforms it to the media rate.
-    source_range = otio.opentime.TimeRange(
-        otio.opentime.RationalTime(
-            source_start, media_rate).rescaled_to(sequence_rate),
-        otio.opentime.RationalTime(record_frames, sequence_rate),
-    )
-    otio_clip = otio.schema.Clip(
-        name=clip_data["name"],
-        media_reference=media_reference,
-        source_range=source_range,
-    )
-    if media:
-        otio_clip.metadata["premiere"] = {"mediaPath": media["path"]}
     speed = clip_data["speed"] * (-1 if clip_data["reversed"] else 1)
-    if speed != 1:
-        otio_clip.effects.append(
-            otio.schema.LinearTimeWarp(time_scalar=speed))
-    if clip_data["disabled"]:
-        otio_clip.enabled = False
-    return otio_clip
+    return ClipSpec(
+        name=clip_data["name"],
+        # In and out points of a retimed clip are in retimed media frames
+        source_offset=(
+            int(clip_data["inPoint"]) / ticks_per_frame
+            * abs(clip_data["speed"])
+        ),
+        duration=(
+            int(clip_data["end"]) - int(clip_data["start"])
+        ) / sequence_ticks_per_frame,
+        media=media_spec,
+        effects=[SpeedEffectSpec(speed)],
+        metadata={"premiere": {"mediaPath": media["path"]}} if media else {},
+    )
+
+
+def _get_media_spec(
+    media: dict[str, Any],
+    ticks_per_frame: int,
+    kind: str,
+    sequences_cache: dict,
+) -> MediaSpec:
+    duration = int(media["mediaDuration"]) / ticks_per_frame
+    file_sequence = None
+    if kind == otio.schema.TrackKind.Video:
+        file_sequence = _get_file_sequence(
+            media["path"], round(duration), sequences_cache)
+    if file_sequence is None:
+        start = int(media["mediaStart"]) / ticks_per_frame
+    else:
+        # Premiere starts image sequences at 0, the files at their first
+        # frame number.
+        start = file_sequence.start_frame
+    return MediaSpec(
+        target_url=media["path"],
+        available_start=start,
+        available_duration=duration,
+        rate=get_rate(ticks_per_frame),
+        sequence=file_sequence,
+    )
 
 
 def _get_file_sequence(
     path: str, frames: int, cache: dict
-) -> Optional[tuple[clique.Collection, str]]:
-    """File sequence of `path` and the frame digits of `path` in it.
+) -> Optional[SequenceSpec]:
+    """Image sequence that `path` is the first file of.
 
     Only when the files cover the media's `frames` from `path` on: a
     numbered still from a render folder is not its sequence.
@@ -196,30 +170,14 @@ def _get_file_sequence(
         digits = collection.match(filename).group("index")
         first = int(digits)
         if set(range(first, first + frames)) <= collection.indexes:
-            return collection, digits
+            return SequenceSpec(
+                target_url_base=dirname.replace("\\", "/") + "/",
+                name_prefix=collection.head,
+                name_suffix=collection.tail,
+                start_frame=first,
+                padding=len(digits),
+            )
     return None
-
-
-def _make_sequence_reference(
-    path: str,
-    collection: clique.Collection,
-    digits: str,
-    duration: otio.opentime.RationalTime,
-    rate: float,
-) -> otio.schema.ImageSequenceReference:
-    start_frame = int(digits)
-    return otio.schema.ImageSequenceReference(
-        target_url_base=os.path.dirname(path).replace("\\", "/") + "/",
-        name_prefix=collection.head,
-        name_suffix=collection.tail,
-        start_frame=start_frame,
-        frame_step=1,
-        rate=rate,
-        frame_zero_padding=len(digits),
-        available_range=otio.opentime.TimeRange(
-            otio.opentime.RationalTime(start_frame, rate), duration
-        ),
-    )
 
 
 def get_available_handles(otio_clip: otio.schema.Clip) -> tuple[int, int]:
@@ -300,6 +258,55 @@ def find_clip(
     return None
 
 
+def get_selected_clips(
+    sequence: dict[str, Any], hero_track: Optional[str] = None
+) -> list[tuple[dict[str, Any], ClipInfo]]:
+    """Selected video clips and their `ClipInfo`, in timeline order.
+
+    With vertical sync the clips of the hero track come first, they
+    make the shots of the clips of the other tracks inside their range.
+
+    The names are slugified as 'Extract Hierarchy To AYON' names the
+    folders it creates: a shot name that differs would not find its
+    folder.
+    """
+    ticks_per_frame = int(sequence["ticksPerFrame"])
+    selected = []
+    for track in sequence["videoTracks"]:
+        for clip_index, clip in enumerate(track["clips"], start=1):
+            if not (clip["selected"] and clip["media"]):
+                continue
+            clip = dict(
+                clip,
+                start=int(clip["start"]),
+                end=int(clip["end"]),
+                trackIndex=track["index"],
+            )
+            media_ticks_per_frame = (
+                int(clip["media"]["ticksPerFrame"]) or ticks_per_frame
+            )
+            selected.append((clip, ClipInfo(
+                uid=clip["nodeId"],
+                name=slugify_string(clip["name"]),
+                index=clip_index,
+                track_name=slugify_string(track["name"]),
+                track_index=track["index"] + 1,
+                sequence_name=slugify_string(sequence["name"]),
+                timeline_in=clip["start"] // ticks_per_frame,
+                timeline_out=clip["end"] // ticks_per_frame - 1,
+                source_in=int(clip["inPoint"]) // media_ticks_per_frame,
+                source_out=(
+                    int(clip["outPoint"]) // media_ticks_per_frame - 1
+                ),
+            )))
+    selected.sort(key=lambda item: (
+        hero_track is not None and item[1].track_name != hero_track,
+        item[1].timeline_in,
+        item[1].track_index,
+    ))
+    return selected
+
+
 def get_instance_clip(instance) -> otio.schema.Clip:
     """OTIO clip of an editorial publish instance."""
     otio_clip = find_clip(instance.context.data["otioTimeline"], instance.data)
@@ -325,116 +332,3 @@ def get_shot_data(instance) -> dict[str, Any]:
             description="Enable the shot instance of the plate or audio.",
         )
     return shot_data
-
-
-def _format(template: str, data: dict[str, Any], what: str) -> str:
-    try:
-        return str(template).format(**data)
-    except (KeyError, IndexError) as exc:
-        raise ValueError(
-            f"Unknown token {exc} in {what} '{template}'. "
-            f"Known: {sorted(data)}"
-        ) from exc
-
-
-def solve_shot(
-    options: dict[str, Any],
-    sequence_name: str,
-    clip_name: str,
-    clip_index: int,
-    track_name: str,
-    track_index: int,
-    rename_index: int,
-) -> dict[str, Any]:
-    """Solve the shot folder of one clip.
-
-    Args:
-        options: Creator options: `hierarchy`, `clipRename`, `clipName`,
-            `countFrom`, `countSteps` and the hierarchy tokens `folder`,
-            `episode`, `sequence`, `track` and `shot`.
-        sequence_name: Name of the sequence, the `_sequence_` token.
-        clip_name: Name of the clip, the `_clip_` token.
-        clip_index: Index of the clip on its track, `_clipIndex_`.
-        track_name: Name of the clip's track, `_track_`.
-        track_index: Index of the clip's track, `_trackIndex_`.
-        rename_index: Position of the clip in the creator run, the step of
-            the shot counter.
-
-    Folder names are slugified as 'Extract Hierarchy To AYON' names the
-    folders it creates: a shot name that differs would not find its folder.
-
-    Returns:
-        `folderPath`, `folderName`, `hierarchy`, `hierarchyData` and
-        `parents` (as `CollectHierarchy` of ayon-core reads them), and
-        `newClipName`: the name to give the clip (its shot), or None.
-
-    Raises:
-        ValueError: A template has an unknown token.
-    """
-    clip_name = slugify_string(clip_name)
-    default_data = {
-        "_folder_": "shots",
-        "_sequence_": slugify_string(sequence_name),
-        "_track_": slugify_string(track_name),
-        "_clip_": clip_name,
-        "_trackIndex_": track_index,
-        "_clipIndex_": clip_index,
-    }
-    hierarchy = options["hierarchy"]
-    hierarchy_data = {key: options[key] for key in HIERARCHY_KEYS}
-
-    # `#` runs are the shot counter, padded to the run length
-    formatting = dict(default_data)
-    formatting["shot"] = (
-        options["countFrom"] + options["countSteps"] * rename_index
-    )
-    formatted = {}
-    for key, value in hierarchy_data.items():
-        value = _HASHES.sub(lambda m: "{shot:0>%d}" % len(m.group(0)), value)
-        formatted[key] = _format(value, formatting, f"{key} option")
-
-    fill_data = dict(default_data)
-    fill_data.update(formatted)
-    parents = _get_parents(hierarchy, fill_data)
-    hierarchy_filled = "/".join(parent["entity_name"] for parent in parents)
-
-    new_clip_name = None
-    if options["clipRename"]:
-        folder_name = slugify_string(
-            _format(options["clipName"], fill_data, "clipName"))
-        new_clip_name = folder_name
-    else:
-        folder_name = clip_name
-    formatted["shot"] = folder_name
-
-    return {
-        "folderPath": f"/{hierarchy_filled}/{folder_name}",
-        "folderName": folder_name,
-        "hierarchy": hierarchy_filled,
-        "hierarchyData": formatted,
-        "parents": parents,
-        "newClipName": new_clip_name,
-    }
-
-
-def _get_parents(
-    hierarchy: str, fill_data: dict[str, Any]
-) -> list[dict[str, str]]:
-    """One parent folder per segment of the hierarchy template."""
-    parents = []
-    for template in hierarchy.split("/"):
-        tokens = _PARENT_TOKEN.findall(template)
-        token = tokens[-1].strip("_") if tokens else "folder"
-        folder_type = FOLDER_TYPES.get(token)
-        if not folder_type:
-            raise ValueError(
-                f"Missing folder type for `{token}`. "
-                f"Valid types are: {list(FOLDER_TYPES)}"
-            )
-        parents.append({
-            "entity_type": "folder",
-            "folder_type": folder_type,
-            "entity_name": slugify_string(
-                _format(template, fill_data, "hierarchy")),
-        })
-    return parents
