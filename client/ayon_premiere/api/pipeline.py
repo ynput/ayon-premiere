@@ -39,28 +39,18 @@ WORKFILE_BUILD_PATH = os.path.join(PLUGINS_DIR, "workfile_build")
 class PremiereHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     name = "premiere"
 
-    def __init__(self):
-        self._stub = None
-        super().__init__()
-
     @property
     def stub(self):
-        """
-            Handle pulling stub from PS to run operations on host
-        Returns:
-            (AEServerStub) or None
-        """
-        if self._stub:
-            return self._stub
+        """Stub for the currently connected Premiere panel.
 
+        Returns:
+            Optional[PremiereServerStub]: None when no panel is connected.
+        """
         try:
-            stub = get_stub()  # only after Photoshop is up
+            return get_stub()
         except ConnectionNotEstablishedYet:
             print("Not connected yet, ignoring")
-            return
-
-        self._stub = stub
-        return self._stub
+            return None
 
     def install(self):
         print("Installing AYON config...")
