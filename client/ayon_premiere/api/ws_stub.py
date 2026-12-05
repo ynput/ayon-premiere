@@ -73,10 +73,7 @@ class PremiereServerStub():
             path(string): file path locally
         Returns: None
         """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.open", path=path))
-
-        return self._handle_return(res)
+        return self.call("fileOpen", path)
 
     def get_metadata(self):
         """
@@ -89,11 +86,7 @@ class PremiereServerStub():
         Returns:
             (list)
         """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.get_metadata"))
-        metadata = self._handle_return(res)
-
-        return metadata or []
+        return self.call("getMetadata") or []
 
     def get_item_metadata(self, item, project_metadata=None):
         """
@@ -175,20 +168,14 @@ class PremiereServerStub():
             Returns absolute path of active document via ws call
         Returns(string): file name
         """
-        res = self.websocketserver.call(self.client.call(
-            "Premiere.get_active_document_full_name"))
-
-        return self._handle_return(res)
+        return self.call("getActiveDocumentFullName")
 
     def get_active_document_name(self):
         """
             Returns just a name of active document via ws call
         Returns(string): file name
         """
-        res = self.websocketserver.call(self.client.call(
-            "Premiere.get_active_document_name"))
-
-        return self._handle_return(res)
+        return self.call("getActiveDocumentName")
 
     def get_items(self, bins, sequences=False, footages=False):
         """
@@ -205,13 +192,8 @@ class PremiereServerStub():
         Returns:
             (list) of namedtuples
         """
-        res = self.websocketserver.call(
-            self.client.call("Premiere.get_items",
-                             bins=bins,
-                             sequences=sequences,
-                             footages=footages)
-              )
-        return self._to_records(self._handle_return(res))
+        return self._to_records(
+            self.call("getItems", bins, sequences, footages))
 
     def get_item(self, item_id):
         """
@@ -235,15 +217,8 @@ class PremiereServerStub():
             is_image_sequence (bool): if loaded item is image sequence
 
         """
-        res = self.websocketserver.call(
-            self.client.call(
-                "Premiere.import_files",
-                paths=paths,
-                item_name=item_name,
-                is_image_sequence=is_image_sequence
-            )
-        )
-        records = self._to_records(self._handle_return(res))
+        records = self._to_records(self.call(
+            "importFiles", paths, item_name, is_image_sequence, True, True))
         if records:
             return records.pop()
 
@@ -256,15 +231,8 @@ class PremiereServerStub():
             comp_names (list[str]): selected comp
 
         """
-        res = self.websocketserver.call(
-            self.client.call(
-                "Premiere.import_ae_comp",
-                path=path,
-                item_name=item_name,
-                comp_names=comp_names
-            )
-        )
-        records = self._to_records(self._handle_return(res))
+        records = self._to_records(self.call(
+            "importAEComp", path, item_name, comp_names or []))
         if records:
             return records.pop()
 
@@ -278,16 +246,8 @@ class PremiereServerStub():
             comp_names (list[str]): selected comp
 
         """
-        res = self.websocketserver.call(
-            self.client.call(
-                "Premiere.replace_ae_comp",
-                item_id=item_id,
-                path=path,
-                item_name=item_name,
-                comp_names=comp_names
-            )
-        )
-        records = self._to_records(self._handle_return(res))
+        records = self._to_records(self.call(
+            "replaceAEComp", item_id, path, item_name, comp_names, False))
         if records:
             return records.pop()
 
@@ -301,15 +261,8 @@ class PremiereServerStub():
                 is_image_sequence (bool): if should be loaded as image seq
 
         """
-        res = self.websocketserver.call(self.client.call(
-            "Premiere.replace_item",
-            item_id=item_id,
-            paths=paths,
-            item_name=item_name,
-            is_image_sequence=is_image_sequence
-        ))
-
-        records = self._to_records(self._handle_return(res))
+        records = self._to_records(self.call(
+            "replaceItem", item_id, paths, item_name, is_image_sequence))
         if records:
             return records.pop()
 
@@ -319,21 +272,14 @@ class PremiereServerStub():
                 item_id (int):
 
         """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.delete_item",
-                                         item_id=item_id))
-
-        return self._handle_return(res)
+        return self.call("deleteItem", item_id)
 
     def save(self):
         """
             Saves active document
         Returns: None
         """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.save"))
-
-        return self._handle_return(res)
+        return self.call("save")
 
     def saveAs(self, project_path, as_copy):
         """
@@ -343,12 +289,7 @@ class PremiereServerStub():
             as_copy: <boolean>
         Returns: None
         """
-        res = self.websocketserver.call(self.client.call
-                                        ("Premiere.saveAs",
-                                         image_path=project_path,
-                                         as_copy=as_copy))
-
-        return self._handle_return(res)
+        return self.call("saveAs", project_path, as_copy)
 
     def get_extension_version(self):
         """Returns version number of installed extension."""
@@ -359,16 +300,11 @@ class PremiereServerStub():
 
     def get_app_version(self):
         """Returns version number of installed application (17.5...)."""
-        res = self.websocketserver.call(self.client.call(
-            "Premiere.get_app_version"))
-
-        return self._handle_return(res)
+        return self.call("getAppVersion")
 
     def print_msg(self, msg):
         """Triggers Javascript alert dialog."""
-        self.websocketserver.call(self.client.call
-                                  ("Premiere.print_msg",
-                                   msg=msg))
+        self.call("printMsg", msg)
 
     def _handle_return(self, res):
         """Wraps return, throws ValueError if 'error' key is present."""
