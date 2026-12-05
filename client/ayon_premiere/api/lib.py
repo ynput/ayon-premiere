@@ -17,15 +17,11 @@ def get_unique_bin_name(bin_names, new_name):
     Returns:
         (string): name_00X (without version)
     """
-    name_occurences = {}
+    occurrence = 0
     for bin_name in bin_names:
-        name, _, ordinal_number = bin_name.rpartition('_')
-        name_occurences[name] = ordinal_number
-    occurrence = name_occurences.get(new_name, 0)
-    try:
-        occurrence = int(occurrence)
-    except TypeError:
-        occurrence = 0
+        name, _, ordinal_number = bin_name.rpartition("_")
+        if name == new_name and ordinal_number.isdigit():
+            occurrence = max(occurrence, int(ordinal_number))
 
     return "{}_{:0>3d}".format(new_name, occurrence + 1)
 
