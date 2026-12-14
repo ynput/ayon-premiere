@@ -1,6 +1,6 @@
 name = "premiere"
 title = "Premiere"
-version = "0.3.0"
+version = "0.3.1-dev"
 app_host_name = "premiere"
 client_dir = "ayon_premiere"
 project_can_override_addon_version = True
