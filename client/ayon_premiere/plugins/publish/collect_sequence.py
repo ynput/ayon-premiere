@@ -2,8 +2,8 @@ import pyblish.api
 
 from ayon_core.pipeline import PublishError
 
-from ayon_premiere import editorial
 from ayon_premiere.api import get_stub
+from ayon_premiere.otio import premiere_export
 
 
 class CollectSequence(pyblish.api.ContextPlugin):
@@ -42,7 +42,7 @@ class CollectSequence(pyblish.api.ContextPlugin):
             self.log.info(f"No OTIO of the active sequence: {exc}")
             return
 
-        context.data["otioTimeline"] = editorial.build_timeline(sequence)
+        context.data["otioTimeline"] = premiere_export.build_timeline(sequence)
         self.log.debug(
             f"Collected sequence '{sequence['name']}' "
             f"({sequence['sequenceID']})"
