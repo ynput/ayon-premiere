@@ -128,6 +128,18 @@ def test_retimed_clip_source_in_is_scaled(sequence):
     assert clip.effects[0].time_scalar == 2
 
 
+def test_retimed_clip_source_in_on_whole_frame(sequence):
+    # Premiere 2026 at 166.667%: the in point is 41 media frames, reported
+    # in retimed ticks. ayon-core floors the source start.
+    clip_data = sequence["videoTracks"][0]["clips"][0]
+    clip_data["speed"] = 1.66667
+    clip_data["inPoint"] = "249951244097"
+    timeline = premiere_export.build_timeline(sequence)
+    clip = timeline.video_tracks()[0].find_clips()[0]
+
+    assert clip.source_range.start_time.to_frames() == 90041
+
+
 def test_audio_in_sequence_rate(sequence):
     timeline = premiere_export.build_timeline(sequence)
     clip = timeline.audio_tracks()[0].find_clips()[0]

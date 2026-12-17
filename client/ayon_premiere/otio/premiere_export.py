@@ -143,9 +143,10 @@ def _make_clip(
             )
 
     # In and out points of a retimed clip are in retimed media frames
-    source_start = media_start + (
+    source_start = media_start + round(
         int(clip_data["inPoint"]) / media_ticks_per_frame
-        * abs(clip_data["speed"])
+        * abs(clip_data["speed"]),
+        4,
     )
     # The source range is in the sequence rate, as the record frames of
     # the clip; ayon-core conforms it to the media rate.
