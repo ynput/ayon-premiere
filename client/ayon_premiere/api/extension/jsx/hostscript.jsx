@@ -839,6 +839,12 @@ function _getMediaData(projectItem, cache){
     } catch (error) {
         // no footage interpretation, e.g. a nested sequence
     }
+    var colorSpace = "";
+    try {
+        colorSpace = projectItem.getColorSpace().name;
+    } catch (error) {
+        // no color space, e.g. a nested sequence
+    }
     var data = {
         "name": projectItem.name,
         "path": projectItem.getMediaPath() || "",
@@ -849,7 +855,8 @@ function _getMediaData(projectItem, cache){
         "mediaDuration": values["Column.Intrinsic.MediaDuration"] || "0",
         // "1920 x 1080 (1,0)", the pixel aspect in it is localized
         "videoInfo": values["Column.Intrinsic.VideoInfo"] || "",
-        "pixelAspect": pixelAspect
+        "pixelAspect": pixelAspect,
+        "colorSpace": colorSpace
     };
     cache[key] = data;
     return data;

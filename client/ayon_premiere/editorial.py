@@ -181,6 +181,7 @@ def _make_clip(
     if media:
         otio_clip.metadata["premiere"] = {
             "mediaPath": media["path"],
+            "colorSpace": media.get("colorSpace", ""),
             **get_media_resolution(media),
         }
     speed = clip_data["speed"] * (-1 if clip_data["reversed"] else 1)

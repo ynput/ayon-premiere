@@ -2,6 +2,7 @@ import opentimelineio as otio
 import pyblish.api
 
 from ayon_core.pipeline import PublishError
+from ayon_core.pipeline.colorspace import get_remapped_colorspace_from_native
 
 from ayon_premiere import editorial
 
@@ -35,6 +36,7 @@ class CollectPlates(pyblish.api.InstancePlugin):
             )
         instance.data["otioClip"] = otio_clip
         instance.data.update(editorial.get_shot_data(instance))
+        self._set_colorspace(instance, otio_clip)
 
         attributes = instance.data["creator_attributes"]
         if attributes.get("review"):
@@ -43,3 +45,23 @@ class CollectPlates(pyblish.api.InstancePlugin):
                 instance.data["otioReviewClips"] = [otio_clip]
             else:
                 instance.data["reviewTrack"] = source
+
+    def _set_colorspace(self, instance, otio_clip):
+        """OCIO colorspace of the media from the colorspace remapping.
+
+        Without a remapping of Premiere's colorspace the file rules of the
+        color management settings apply to the plate.
+        """
+        native = otio_clip.metadata["premiere"]["colorSpace"]
+        if not native:
+            return
+        colorspace = get_remapped_colorspace_from_native(
+            native,
+            "premiere",
+            instance.context.data["project_settings"]["premiere"]["imageio"],
+        )
+        self.log.debug(f"Premiere colorspace '{native}': {colorspace}")
+        if colorspace:
+            instance.data["colorspace"] = colorspace
+            instance.data.setdefault("versionData", {})["colorSpace"] = (
+                colorspace)
