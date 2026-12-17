@@ -10,6 +10,9 @@ class CollectShots(pyblish.api.InstancePlugin):
     label = "Collect Shots"
     hosts = ["premiere"]
     families = ["shot"]
+    settings_category = "premiere"
+
+    add_tasks = []
 
     SHARED_KEYS = (
         "folderPath",
@@ -38,6 +41,11 @@ class CollectShots(pyblish.api.InstancePlugin):
             "resolutionWidth": sequence["width"],
             "resolutionHeight": sequence["height"],
             "pixelAspect": sequence["pixelAspect"],
+            # Created by 'Extract Hierarchy To AYON' when missing
+            "tasks": {
+                task["name"]: {"type": task["type"]}
+                for task in self.add_tasks
+            },
         })
         self._limit_handles(instance, otio_clip)
 

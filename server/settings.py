@@ -1,4 +1,8 @@
-from ayon_server.settings import BaseSettingsModel, SettingsField
+from ayon_server.settings import (
+    BaseSettingsModel,
+    SettingsField,
+    task_types_enum,
+)
 
 
 class CreateShotClipModel(BaseSettingsModel):
@@ -92,6 +96,31 @@ class CreatePluginsModel(BaseSettingsModel):
     )
 
 
+class AddTaskModel(BaseSettingsModel):
+    _layout = "expanded"
+    name: str = SettingsField("", title="Task name")
+    type: str = SettingsField(
+        default_factory=str,
+        title="Task type",
+        enum_resolver=task_types_enum
+    )
+
+
+class CollectShotsModel(BaseSettingsModel):
+    add_tasks: list[AddTaskModel] = SettingsField(
+        default_factory=list,
+        title="Add tasks",
+        description="Tasks created in the published shots when missing."
+    )
+
+
+class PublishPluginsModel(BaseSettingsModel):
+    CollectShots: CollectShotsModel = SettingsField(
+        default_factory=CollectShotsModel,
+        title="Collect Shots"
+    )
+
+
 class PremiereSettings(BaseSettingsModel):
     auto_install_extension: bool = SettingsField(
         True,
@@ -101,6 +130,10 @@ class PremiereSettings(BaseSettingsModel):
     create: CreatePluginsModel = SettingsField(
         default_factory=CreatePluginsModel,
         title="Creator plugins"
+    )
+    publish: PublishPluginsModel = SettingsField(
+        default_factory=PublishPluginsModel,
+        title="Publish plugins"
     )
 
 
