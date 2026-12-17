@@ -39,28 +39,18 @@ WORKFILE_BUILD_PATH = os.path.join(PLUGINS_DIR, "workfile_build")
 class PremiereHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
     name = "premiere"
 
-    def __init__(self):
-        self._stub = None
-        super().__init__()
-
     @property
     def stub(self):
-        """
-            Handle pulling stub from PS to run operations on host
-        Returns:
-            (AEServerStub) or None
-        """
-        if self._stub:
-            return self._stub
+        """Stub for the currently connected Premiere panel.
 
+        Returns:
+            Optional[PremiereServerStub]: None when no panel is connected.
+        """
         try:
-            stub = get_stub()  # only after Photoshop is up
+            return get_stub()
         except ConnectionNotEstablishedYet:
             print("Not connected yet, ignoring")
-            return
-
-        self._stub = stub
-        return self._stub
+            return None
 
     def install(self):
         print("Installing AYON config...")
@@ -169,35 +159,6 @@ class PremiereHost(HostBase, IWorkfileHost, ILoadHost, IPublishHost):
             item for item in self.stub.get_metadata()
             if item.get("instance_id") not in instance_ids
         ])
-
-    def remove_instance(self, instance):
-        """Remove instance from current workfile metadata.
-
-        Updates metadata of current file in File > File Info and removes
-        icon highlight on group layer.
-
-        For SubsetManager
-
-        Args:
-            instance (dict): instance representation from subsetmanager model
-        """
-        stub = self.stub
-
-        if not stub:
-            return
-
-        inst_id = instance.get("instance_id") or instance.get("uuid")  # legacy
-        if not inst_id:
-            log.warning("No instance identifier for {}".format(instance))
-            return
-
-        stub.remove_instance(inst_id)
-
-        if instance.get("members"):
-            item = stub.get_item(instance["members"][0])
-            if item:
-                stub.rename_item(item.id,
-                                 item.name.replace(stub.PUBLISH_ICON, ''))
 
 
 def application_launch():

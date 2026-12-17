@@ -13,14 +13,6 @@ from .pipeline import (
     ls,
     containerise
 )
-#
-# from .lib import (
-#     maintained_selection,
-#     get_extension_manifest_path,
-#     get_folder_settings,
-#     set_settings
-# )
-#
 from .plugin import (
     PremiereLoader
 )
@@ -35,12 +27,6 @@ __all__ = [
     "ls",
     "containerise",
 
-    # lib
-    # "maintained_selection",
-    # "get_extension_manifest_path",
-    # "get_folder_settings",
-    # "set_settings",
-    #
-    # # plugin
+    # plugin
     "PremiereLoader"
 ]

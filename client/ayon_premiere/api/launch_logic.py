@@ -23,7 +23,6 @@ from ayon_core.tools.utils import host_tools, get_ayon_qt_app
 
 from .webserver import WebServerTool
 from .ws_stub import get_stub
-from .lib import set_settings
 
 log = logging.getLogger(__name__)
 log.setLevel(logging.DEBUG)
@@ -327,15 +326,6 @@ class PremiereRoute(WebSocketRoute):
     async def sceneinventory_route(self):
         self._tool_route("sceneinventory")
 
-    async def setresolution_route(self):
-        self._settings_route(False, True)
-
-    async def setframes_route(self):
-        self._settings_route(True, False)
-
-    async def setall_route(self):
-        self._settings_route(True, True)
-
     async def experimental_tools_route(self):
         self._tool_route("experimental_tools")
 
@@ -344,16 +334,6 @@ class PremiereRoute(WebSocketRoute):
 
         partial_method = functools.partial(show_tool_by_name,
                                            _tool_name)
-
-        ProcessLauncher.execute_in_main_thread(partial_method)
-
-        # Required return statement.
-        return "nothing"
-
-    def _settings_route(self, frames, resolution):
-        partial_method = functools.partial(set_settings,
-                                           frames,
-                                           resolution)
 
         ProcessLauncher.execute_in_main_thread(partial_method)
 
