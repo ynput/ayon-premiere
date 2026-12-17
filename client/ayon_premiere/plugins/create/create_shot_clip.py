@@ -46,7 +46,7 @@ class _ClipInstanceCreator(HiddenCreator):
     def create(self, instance_data, source_data=None):
         instance = CreatedInstance(
             product_base_type=self.product_base_type,
-            product_type=self.product_base_type,
+            product_type=instance_data["productType"],
             product_name=instance_data["productName"],
             data=instance_data,
             creator=self,
@@ -316,10 +316,11 @@ workfile.
             })
             created[SHOT_CREATOR] = parent
 
+        plate_type = pre_create_data["plate_product_type"]
         variant = pre_create_data["clip_variant"] or "main"
         if variant == "<track_name>":
             variant = slugify_string(clip["trackName"])
-        product_name = f"plate{variant[:1].upper()}{variant[1:]}"
+        product_name = f"{plate_type}{variant[:1].upper()}{variant[1:]}"
         # Plates of one shot get the track number, then a counter
         suffix = ""
         count = 1
@@ -337,7 +338,7 @@ workfile.
             **base_data,
             "variant": variant,
             "productName": product_name,
-            "productType": "plate",
+            "productType": plate_type,
             "label": f"{folder_path} {product_name}",
             "parent_instance_id": parent["instance_id"],
             "creator_attributes": {
@@ -348,14 +349,15 @@ workfile.
         })
 
         if hero and pre_create_data["export_audio"]:
+            audio_type = pre_create_data["audio_product_type"]
             created[AUDIO_CREATOR] = self.create_context.creators[
                 AUDIO_CREATOR
             ].create({
                 **base_data,
                 "variant": "main",
-                "productName": "audioMain",
-                "productType": "audio",
-                "label": f"{folder_path} audioMain",
+                "productName": f"{audio_type}Main",
+                "productType": audio_type,
+                "label": f"{folder_path} {audio_type}Main",
                 "parent_instance_id": parent["instance_id"],
                 "creator_attributes": {"parentInstance": parent["label"]},
             })
@@ -425,6 +427,20 @@ workfile.
 
     def remove_instances(self, instances):
         """The hidden shot, plate and audio creators remove instances."""
+
+    def _get_product_type_enum(self, product_base_type, label):
+        """Product types of plates or audio from the settings."""
+        product_types = (
+            self.presets[f"{product_base_type}_product_types"]
+            or [product_base_type]
+        )
+        return EnumDef(
+            f"{product_base_type}_product_type",
+            label=f"{label} Product Type",
+            tooltip=f"Product type of the {product_base_type} products",
+            items=product_types,
+            default=product_types[0],
+        )
 
     def get_pre_create_attr_defs(self):
         presets = self.presets
@@ -521,6 +537,7 @@ workfile.
             ),
 
             UILabelDef(label=header_label("Clip Publish Settings")),
+            self._get_product_type_enum("plate", "Plate"),
             TextDef(
                 "clip_variant",
                 label="Product Variant",
@@ -546,6 +563,7 @@ workfile.
                 tooltip="Process products with corresponding audio",
                 default=False,
             ),
+            self._get_product_type_enum("audio", "Audio"),
 
             UILabelDef(label=header_label("Shot Attributes")),
             NumberDef(

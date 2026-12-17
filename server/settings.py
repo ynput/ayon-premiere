@@ -52,6 +52,24 @@ class CreateShotClipModel(BaseSettingsModel):
         section="Vertical Synchronization Of Attributes"
     )
 
+    plate_product_types: list[str] = SettingsField(
+        default_factory=list,
+        title="Plate product types",
+        description=(
+            "Product types the artist can pick for plates, the first is "
+            "the default. Empty: plate."
+        ),
+        section="Clip Publish Settings"
+    )
+    audio_product_types: list[str] = SettingsField(
+        default_factory=list,
+        title="Audio product types",
+        description=(
+            "Product types the artist can pick for audio, the first is "
+            "the default. Empty: audio."
+        )
+    )
+
     workfileFrameStart: int = SettingsField(
         1001,
         title="Workfiles Start Frame",
