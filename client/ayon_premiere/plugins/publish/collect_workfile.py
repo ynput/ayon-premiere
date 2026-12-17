@@ -29,6 +29,11 @@ class CollectWorkfile(pyblish.api.ContextPlugin):
             self.log.debug("Workfile instance not found. Skipping")
             return
 
+        # Mark instance for 'ExtractOTIOFile' in core
+        if context.data.get("otioTimeline"):
+            workfile_instance.data["families"].append(
+                "otio.timeline.workfile")
+
         current_file = context.data["currentFile"]
         staging_dir = os.path.dirname(current_file)
         scene_file = os.path.basename(current_file)
