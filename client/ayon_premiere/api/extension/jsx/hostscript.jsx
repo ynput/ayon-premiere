@@ -823,7 +823,8 @@ function _getMediaData(projectItem, cache){
     }
     var columnIds = [
         "Column.Intrinsic.MediaStart",
-        "Column.Intrinsic.MediaDuration"
+        "Column.Intrinsic.MediaDuration",
+        "Column.Intrinsic.VideoInfo"
     ];
     var values = {};
     var columns = JSON.parse(projectItem.getProjectColumnsMetadata());
@@ -832,6 +833,12 @@ function _getMediaData(projectItem, cache){
             values[columns[i].ColumnID] = columns[i].ColumnValue;
         }
     }
+    var pixelAspect = 1;
+    try {
+        pixelAspect = projectItem.getFootageInterpretation().pixelAspectRatio;
+    } catch (error) {
+        // no footage interpretation, e.g. a nested sequence
+    }
     var data = {
         "name": projectItem.name,
         "path": projectItem.getMediaPath() || "",
@@ -839,7 +846,10 @@ function _getMediaData(projectItem, cache){
         "isOffline": Boolean(projectItem.isOffline()),
         "ticksPerFrame": String(projectItem.interpretedTimebase),
         "mediaStart": values["Column.Intrinsic.MediaStart"] || "0",
-        "mediaDuration": values["Column.Intrinsic.MediaDuration"] || "0"
+        "mediaDuration": values["Column.Intrinsic.MediaDuration"] || "0",
+        // "1920 x 1080 (1,0)", the pixel aspect in it is localized
+        "videoInfo": values["Column.Intrinsic.VideoInfo"] || "",
+        "pixelAspect": pixelAspect
     };
     cache[key] = data;
     return data;

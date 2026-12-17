@@ -35,12 +35,21 @@ class CollectShots(pyblish.api.InstancePlugin):
         instance.data.update(instance.data["creator_attributes"])
 
         otio_timeline = instance.context.data["otioTimeline"]
-        sequence = otio_timeline.metadata["premiere"]
+        resolution = otio_timeline.metadata["premiere"]
+        if instance.data.get("useSourceResolution"):
+            media = otio_clip.metadata.get("premiere", {})
+            if "width" in media:
+                resolution = media
+            else:
+                self.log.warning(
+                    f"No resolution of the media of '{otio_clip.name}', "
+                    "the shot gets the sequence resolution."
+                )
         instance.data.update({
             "fps": otio_timeline.global_start_time.rate,
-            "resolutionWidth": sequence["width"],
-            "resolutionHeight": sequence["height"],
-            "pixelAspect": sequence["pixelAspect"],
+            "resolutionWidth": resolution["width"],
+            "resolutionHeight": resolution["height"],
+            "pixelAspect": resolution["pixelAspect"],
             # Created by 'Extract Hierarchy To AYON' when missing
             "tasks": {
                 task["name"]: {"type": task["type"]}

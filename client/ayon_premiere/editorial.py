@@ -37,6 +37,7 @@ HIERARCHY_KEYS = ("folder", "episode", "sequence", "track", "shot")
 
 _PARENT_TOKEN = re.compile(r"\{([A-Za-z_]*?)\}")
 _HASHES = re.compile(r"#+")
+_VIDEO_SIZE = re.compile(r"(\d+)\s*x\s*(\d+)")
 # Frame number right before the extension: `name.1001.exr`, `name1001.png`
 _FRAME_NUMBER = r"(?P<index>(?P<padding>0*)\d+)\.\D+\d?$"
 
@@ -85,6 +86,22 @@ def build_timeline(sequence: dict[str, Any]) -> otio.schema.Timeline:
                 playhead = int(clip_data["end"]) / ticks_per_frame
             timeline.tracks.append(track)
     return timeline
+
+
+def get_media_resolution(media: dict[str, Any]) -> dict[str, Any]:
+    """Width, height and pixel aspect of a clip's media, empty if unknown.
+
+    Width and height are read from the 'Video Info' column, e.g.
+    '1920 x 1080 (1,0)'.
+    """
+    match = _VIDEO_SIZE.search(media.get("videoInfo", ""))
+    if not match:
+        return {}
+    return {
+        "width": int(match.group(1)),
+        "height": int(match.group(2)),
+        "pixelAspect": float(media.get("pixelAspect") or 1.0),
+    }
 
 
 def get_pixel_aspect(value: str) -> float:
@@ -162,7 +179,10 @@ def _make_clip(
         source_range=source_range,
     )
     if media:
-        otio_clip.metadata["premiere"] = {"mediaPath": media["path"]}
+        otio_clip.metadata["premiere"] = {
+            "mediaPath": media["path"],
+            **get_media_resolution(media),
+        }
     speed = clip_data["speed"] * (-1 if clip_data["reversed"] else 1)
     if speed != 1:
         otio_clip.effects.append(

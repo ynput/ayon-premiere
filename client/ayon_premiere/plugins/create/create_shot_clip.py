@@ -100,6 +100,12 @@ class ShotInstanceCreator(_ClipInstanceCreator):
             ),
             NumberDef("handleStart", label="Handle start (head)", default=0),
             NumberDef("handleEnd", label="Handle end (tail)", default=0),
+            BoolDef(
+                "useSourceResolution",
+                label="Source resolution",
+                tooltip="Resolution of the clip's media, else the sequence's",
+                default=False,
+            ),
         ]
 
 
@@ -312,6 +318,7 @@ workfile.
                         "workfileFrameStart"],
                     "handleStart": pre_create_data["handleStart"],
                     "handleEnd": pre_create_data["handleEnd"],
+                    "useSourceResolution": pre_create_data["sourceResolution"],
                 },
             })
             created[SHOT_CREATOR] = parent
@@ -564,6 +571,13 @@ workfile.
                 default=False,
             ),
             self._get_product_type_enum("audio", "Audio"),
+            BoolDef(
+                "sourceResolution",
+                label="Source resolution",
+                tooltip="Shot resolution from the clip's media instead of "
+                        "the sequence",
+                default=False,
+            ),
 
             UILabelDef(label=header_label("Shot Attributes")),
             NumberDef(

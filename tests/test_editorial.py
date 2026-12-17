@@ -143,6 +143,19 @@ def test_timeline_metadata(sequence):
         sequence["sequenceID"])
 
 
+def test_media_resolution(sequence):
+    media = sequence["videoTracks"][0]["clips"][0]["media"]
+    media.update({"videoInfo": "3840 x 2160 (1,0)", "pixelAspect": 2})
+    timeline = editorial.build_timeline(sequence)
+    video_1, video_2 = timeline.video_tracks()
+
+    assert video_1[0].metadata["premiere"]["width"] == 3840
+    assert video_1[0].metadata["premiere"]["height"] == 2160
+    assert video_1[0].metadata["premiere"]["pixelAspect"] == 2.0
+    # No 'Video Info': unknown, the sequence resolution is used
+    assert "width" not in video_2[1].metadata["premiere"]
+
+
 def test_find_clip_nearest_start(sequence):
     timeline = editorial.build_timeline(sequence)
     key = editorial.get_clip_key(
